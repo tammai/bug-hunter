@@ -2,11 +2,6 @@
 
 ## Open
 
-- [x] Leak check for word-like logins, review tickets left after round 2 of 2026-11-09-s-login-word (2026-11-09). Done in 2026-11-22-m-leak-check-followups (2026-11-22)
-  - A word after a second word between field and value is missed: `<input name="password" value="member">`, `{"name":"token","value":"member"}`, `the password is member` (round 2, M-2).
-  - A lowercase-only random token of 6–15 letters (`qwxzkvbnmt`) is treated as a word and counts only in credential context (round 2, L-2).
-
-- [x] `oracle.py` (part 2) review tickets: the Citations and Scope groups, and the Efficiency and Reuse tickets that needed no file another lane owned. Done in 2026-11-22-m-oracle-tickets; what was left is the next item (2026-11-22)
 - [ ] `oracle.py` tickets left by 2026-11-22-m-oracle-tickets (each needs `drafts.py`, `scope.py` or `contracts.py`, or wasn't asked for): 2026-11-22-m-oracle-tickets (2026-11-22)
   - the verifier's "Cited criteria" come only from the part's own criteria, while `drafts.py check` accepts any ID in the lock;
   - `classify_by_oracle` parses the spec twice (`drafts.oracle_problems` would return what it loaded);
@@ -16,7 +11,6 @@
   - the install warnings repeated from `scope._main`;
   - the all-history numstat walk's cost on large repos (R2-4);
   - the hunter's brief comes from the first criterion's story file only (R2-5);
-  - contracts' `check_lock` and `check_criteria` read stories differently (R2-6).
 - [ ] Leak scan and masker tickets, from the review of docs/sdlc/changes/2026-11-22-m-leak-scan-limits.md (C4-6, C4-8/S-7, trailing dots and S-5 are done there): 2026-11-22-m-leak-scan-limits (2026-11-22)
   - a response body cut before masking (SR1-5); sibling readers of repo files without the folder-link guard (SR1-6, L3); `..` in a spec path (SR1-7);
   - placeholders of other accounts, and a non-word login equal to the account name, refused (C3 CR4-3); a newline after "is:" ends the login look (CR4-5);
@@ -24,36 +18,15 @@
   - browser's `startswith("at ")` stack filter;
   - a 9-group IPv6 followed by another port (SR3-5); `::` and 127/8 beyond 127.0.0.1 as loopback (SR4-3); some ordinary links masked, not routed (SR4-4); tab, LF or CR end the userinfo look (SR4-5);
   - unquoted HTML attributes between a login's name and value.
-- [x] Part 3 review tickets (S2-5, S2-7's opener and wording half, R2-10, R2-12) and Part 5 review tickets (CR-4, CR-6, CR-9, R2-10, R2-11, R2-12): done in docs/sdlc/changes/2026-11-22-m-replay-departure-tickets.md
 - [ ] Left from the Part 3/5 tickets and their review, in docs/sdlc/changes/2026-11-22-m-replay-departure-tickets.md's Review: 2026-11-22-m-replay-departure-tickets (2026-11-22)
-  - `replay` still calls contracts' private `_run_steps`/`_Fail` and reads their wording, in one place now (S2-7); needs a public structured runner in contracts upstream;
   - the hunter writes its draft through a quoted heredoc (S2-6); needs a `drafts.py` check or a Write tool for the hunter;
   - dedupe the target-independent draft checks in `drafts.leaks` (CR-12);
   - render runs twice in reference mode (part 3 R2-13);
-  - contracts' departure ID pattern (`^D-[0-9]{3,}$`) has no upper bound and allows a trailing newline (upstream);
   - `_leaves_base`: a `%` produced by NFKC, division and fraction slashes, and other non-standard decoder spellings (L3-1, S2-4); rare legitimate paths now refused (`/a/.../b`, `/x/.;v=1`, `%25u` data), with no reason in the refusal (L3-2, S2-5, L1);
   - (L3-3 done in 2026-11-23-s-drafts-origin-error; R2-6 done in 2026-11-23-s-oracle-deep-json) from that review: (S1 done in 2026-11-23-s-drafts-origin-userinfo; Windows: a `\` or drive letter in a drafts folder part can escape `~/.bug-hunter`, L1 there); git stderr in `throwaway.py` and `oracle.py` errors could quote a remote from a blobless clone (S2, unconfirmed);
-
-- [x] Make the test suite pass on Windows: the 19 Windows-only failures in `.sdlc/baseline.md` (fake `gh` that Windows can run without passing titles through `cmd.exe`, `USERPROFILE` in the drafts and findings fixtures, POSIX-mode asserts, read-only git objects, CRLF and forbidden names in fixtures, symlink privilege), then add a `windows-latest` CI runner — left out of the Windows isolation change on purpose; 2026-11-06-m-windows-isolation (2026-11-06). Done in 2026-11-22-m-windows-suite (2026-11-22); two 3.12-only skips remain
 - [ ] `post.py` hangs instead of refusing a locked drafts folder on Windows with Python 3.12: `tempfile.mkstemp` retries a refused create up to `os.TMP_MAX` (2^31) times there, because `os.access` can't see a deny ACL (3.13+ stops after 20). The two `tests/test_post.py` lock tests skip on 3.12 and stay in `.sdlc/baseline.md` until this is fixed. Found by the first `windows-latest` run in 2026-11-22-m-windows-suite (2026-11-22)
 - [ ] `throwaway.py`'s `_clear_read_only` repeats `scratch.py`'s Windows read-only helper (`_clear_read_only` / `_remove_tree_windows`); share one. Review r2 L-a of 2026-11-22-m-windows-suite (2026-11-22)
 - [ ] The Windows half of `throwaway.py`'s `_rmtree` is tested mostly by monkeypatching `WINDOWS` on POSIX, and nothing tests a WinError 32 sharing violation (an antivirus scanner holding a fresh pack open). Add a Windows-run test, and a bounded retry if CI ever shows WinError 32. Review r2 L-b of 2026-11-22-m-windows-suite (2026-11-22)
-- [x] Small `isolate.py` follow-ups from the Windows isolation review:
-  - match 8.3 short names (needs `GetLongPathNameW`);
-  - match a quoted value with a space inside the quotes;
-  - give a one-line error instead of a traceback for an unpaired UTF-16 surrogate in a Windows env value, and fix that test's skip reason;
-  - drop the extra `lstat` calls in the path fallback;
-  - narrow the test guard's PATH filter so it stops hiding Homebrew's other tools on macOS.
-
-  Review tickets (CR5, CR10, R3-1, R3-2, S4). Not bugs on the command path; 2026-11-06-m-windows-isolation (2026-11-06). Done in 2026-11-22-m-git-env-allowlist (2026-11-22)
-- [x] `isolate.py` passes every other inherited `GIT_*` override through: `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_PROXY_COMMAND`, `GIT_EXEC_PATH`, `GIT_TEMPLATE_DIR`, `GIT_EXTERNAL_DIFF`, `GIT_PAGER`/`GIT_EDITOR`, `GIT_CONFIG`/`GIT_CONFIG_SYSTEM`, and `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE` (caught only when they point into the home; a `GIT_DIR` at the target would let a hunter edit it). Structural fix: unset every inherited `GIT_*` except an allowlist (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`, `GIT_TERMINAL_PROMPT`, `GIT_SSL_CAINFO`). Security review S1 of 2026-11-22-s-git-config-env (2026-11-22). Done in 2026-11-22-m-git-env-allowlist (2026-11-22)
-- [x] `isolate.py` follow-ups from the review of 2026-11-22-m-git-env-allowlist (2026-11-22):
-  - `GIT_SSL_CAPATH` and `GIT_PROXY_SSL_CAINFO` are now dropped, so git TLS breaks behind a corporate proxy that sets only those; keeping `GIT_SSL_CAPATH` was declined at Define, so revisit only if an owner hits it (R2-2, CR4);
-  - plain `ssh` finds the owner's `~/.ssh` through the password database, not `HOME`, so git over SSH can still use the owner's keys; an isolation `GIT_SSH_COMMAND` with `-F /dev/null` and no identity would close it (CR5);
-  - `_refuse_links` on the descriptor path checks entries by path (`os.path.islink(folder / name)`), not through the opened descriptor (R2-7);
-  - variable names that aren't shell identifiers (`npm_config_//registry.npmjs.org/:_authToken`) can't be unset, so they survive; proxy URLs with credentials pass through (security, outside the diff).
-
-  Done in 2026-11-22-m-isolate-followups (2026-11-22); `GIT_SSL_CAPATH` and `GIT_PROXY_SSL_CAINFO` stay declined. Its review tickets are the next item.
 - [ ] `isolate.py` review tickets from 2026-11-22-m-isolate-followups (2026-11-22):
   - secrets are found by name shapes, so each review finds the next shape; the structural fix is an allowlist of variables that pass through (S6 of 2026-11-23-s-isolate-key-names, where key, PIN, PAT, cookie and session names are done; separator-less names such as `STRIPEKEY` stay missed, S9);
   - odd names for key or cert files: the owner decides whether they stop isolation (R2-3);
@@ -81,8 +54,38 @@
   - `GIT_NO_LAZY_FETCH`'s floor is kept at 2.45.1 as a margin until 2.44.0 is confirmed (L-B);
   - test gaps: the filter and transport tests are skipped on Windows (L7); simplifications (L5); L-4, L-5, L-6 (`drafts.drafts_dir` reads the environment).
 
+## Upstream
+
+Need a change in the upstream `contracts` package first, then a small change here (moved from the open items 2026-12-01; see [plan.md](plan.md)):
+
+- [ ] a public structured runner, so `replay` stops calling contracts' private `_run_steps`/`_Fail` and reading their wording (S2-7 of 2026-11-22-m-replay-departure-tickets)
+- [ ] contracts' departure ID pattern (`^D-[0-9]{3,}$`) has no upper bound and allows a trailing newline (2026-11-22-m-replay-departure-tickets)
+- [ ] contracts' `check_lock` and `check_criteria` read stories differently (R2-6 of 2026-11-22-m-oracle-tickets)
+
 ## Done
 
+- [x] Leak check for word-like logins, review tickets left after round 2 of 2026-11-09-s-login-word (2026-11-09). Done in 2026-11-22-m-leak-check-followups (2026-11-22)
+  - A word after a second word between field and value is missed: `<input name="password" value="member">`, `{"name":"token","value":"member"}`, `the password is member` (round 2, M-2).
+  - A lowercase-only random token of 6–15 letters (`qwxzkvbnmt`) is treated as a word and counts only in credential context (round 2, L-2).
+- [x] `oracle.py` (part 2) review tickets: the Citations and Scope groups, and the Efficiency and Reuse tickets that needed no file another lane owned. Done in 2026-11-22-m-oracle-tickets; what was left is the next item (2026-11-22)
+- [x] Part 3 review tickets (S2-5, S2-7's opener and wording half, R2-10, R2-12) and Part 5 review tickets (CR-4, CR-6, CR-9, R2-10, R2-11, R2-12): done in docs/sdlc/changes/2026-11-22-m-replay-departure-tickets.md
+- [x] Make the test suite pass on Windows: the 19 Windows-only failures in `.sdlc/baseline.md` (fake `gh` that Windows can run without passing titles through `cmd.exe`, `USERPROFILE` in the drafts and findings fixtures, POSIX-mode asserts, read-only git objects, CRLF and forbidden names in fixtures, symlink privilege), then add a `windows-latest` CI runner — left out of the Windows isolation change on purpose; 2026-11-06-m-windows-isolation (2026-11-06). Done in 2026-11-22-m-windows-suite (2026-11-22); two 3.12-only skips remain
+- [x] Small `isolate.py` follow-ups from the Windows isolation review:
+  - match 8.3 short names (needs `GetLongPathNameW`);
+  - match a quoted value with a space inside the quotes;
+  - give a one-line error instead of a traceback for an unpaired UTF-16 surrogate in a Windows env value, and fix that test's skip reason;
+  - drop the extra `lstat` calls in the path fallback;
+  - narrow the test guard's PATH filter so it stops hiding Homebrew's other tools on macOS.
+
+  Review tickets (CR5, CR10, R3-1, R3-2, S4). Not bugs on the command path; 2026-11-06-m-windows-isolation (2026-11-06). Done in 2026-11-22-m-git-env-allowlist (2026-11-22)
+- [x] `isolate.py` passes every other inherited `GIT_*` override through: `GIT_SSH`, `GIT_SSH_COMMAND`, `GIT_ASKPASS`, `SSH_ASKPASS`, `GIT_PROXY_COMMAND`, `GIT_EXEC_PATH`, `GIT_TEMPLATE_DIR`, `GIT_EXTERNAL_DIFF`, `GIT_PAGER`/`GIT_EDITOR`, `GIT_CONFIG`/`GIT_CONFIG_SYSTEM`, and `GIT_DIR`/`GIT_WORK_TREE`/`GIT_INDEX_FILE` (caught only when they point into the home; a `GIT_DIR` at the target would let a hunter edit it). Structural fix: unset every inherited `GIT_*` except an allowlist (`GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM`, `GIT_TERMINAL_PROMPT`, `GIT_SSL_CAINFO`). Security review S1 of 2026-11-22-s-git-config-env (2026-11-22). Done in 2026-11-22-m-git-env-allowlist (2026-11-22)
+- [x] `isolate.py` follow-ups from the review of 2026-11-22-m-git-env-allowlist (2026-11-22):
+  - `GIT_SSL_CAPATH` and `GIT_PROXY_SSL_CAINFO` are now dropped, so git TLS breaks behind a corporate proxy that sets only those; keeping `GIT_SSL_CAPATH` was declined at Define, so revisit only if an owner hits it (R2-2, CR4);
+  - plain `ssh` finds the owner's `~/.ssh` through the password database, not `HOME`, so git over SSH can still use the owner's keys; an isolation `GIT_SSH_COMMAND` with `-F /dev/null` and no identity would close it (CR5);
+  - `_refuse_links` on the descriptor path checks entries by path (`os.path.islink(folder / name)`), not through the opened descriptor (R2-7);
+  - variable names that aren't shell identifiers (`npm_config_//registry.npmjs.org/:_authToken`) can't be unset, so they survive; proxy URLs with credentials pass through (security, outside the diff).
+
+  Done in 2026-11-22-m-isolate-followups (2026-11-22); `GIT_SSL_CAPATH` and `GIT_PROXY_SSL_CAINFO` stay declined. Its review tickets are the next item.
 - [x] `throwaway.py`: when cleaning up a refused copy fails, `_main` prints only "couldn't copy: <error>", so the refusal reason is lost and the partial copy left at dest isn't named. Catch the cleanup failure next to the refusal and say both. Review r1 L1 of 2026-11-22-m-windows-suite (2026-11-22) Done in 2026-11-23-s-throwaway-cleanup-message (2026-11-23)
 - [x] `/audit` verdict follow-ups, from the reviews of 2026-11-20-m-audit-verdict (R3-3, R3-5, R3-6, SR3-4, N4, N8, SR2-9, M6, N9, N11, N12, SR2-5, SR3-2, S6, SR3-6, S8, F3) (2026-11-22). Done in 2026-11-22-m-audit-verdict-followups; its review tickets are the open item above (2026-11-22)
 
