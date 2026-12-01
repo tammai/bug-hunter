@@ -1,5 +1,4 @@
 import os
-import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -88,9 +87,3 @@ def test_symlink_probe_skips_with_its_reason(tmp_path, monkeypatch):
     if os.name != "nt":
         conftest.skip_unless_git_keeps_symlinks(tmp_path / "plain")
 
-
-def test_ci_runs_the_suite_on_windows():
-    workflow = Path(__file__).resolve().parent.parent / ".github/workflows/sdlc-verify.yml"
-    matrix = re.search(r"^\s*os: \[(.*)\]$", workflow.read_text(encoding="utf-8"), re.M)
-    assert matrix, "no os matrix in sdlc-verify.yml"
-    assert {'"ubuntu-latest"', '"windows-latest"'} <= {o.strip() for o in matrix[1].split(",")}

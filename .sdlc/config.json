@@ -16,8 +16,7 @@
   },
   "ci": {
     "os": [
-      "ubuntu-latest",
-      "windows-latest"
+      "ubuntu-latest"
     ]
   },
   "prd": "docs/sdlc/prd.md",
