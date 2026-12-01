@@ -7,3 +7,6 @@ __pycache__/
 .sdlc/state/*.events.jsonl
 .sdlc/state/*.commands/
 .claude/*.local.md
+
+# bench: a run still in progress, or one that was killed
+bench/results/.*.partial/

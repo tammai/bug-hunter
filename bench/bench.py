@@ -133,11 +133,15 @@ def case_dirs(cases: Path) -> list[Path]:
     return sorted(p for p in cases.iterdir() if p.is_dir() and not p.name.startswith("."))
 
 
-def parse_patch(text: str) -> tuple[set[str], dict[str, list[tuple[int, str]]]]:
-    """The paths a unified diff touches, and each file's added lines with their new numbers."""
+Hunk = list[tuple[int, str, bool]]  # (new line number, text, added?) for each new-side line
+
+
+def parse_patch(text: str) -> tuple[set[str], dict[str, list[Hunk]]]:
+    """The paths a unified diff touches, and each file's hunks as their new-side lines."""
     touched: set[str] = set()
-    added: dict[str, list[tuple[int, str]]] = {}
-    current: list[tuple[int, str]] | None = None
+    hunks: dict[str, list[Hunk]] = {}
+    path: str | None = None
+    hunk: Hunk | None = None
     old_left = new_left = 0
     line_no = 0
     for line in text.splitlines():
@@ -145,42 +149,70 @@ def parse_patch(text: str) -> tuple[set[str], dict[str, list[tuple[int, str]]]]:
             if line.startswith("\\"):
                 continue
             tag, body = line[:1], line[1:]
-            if tag in (" ", ""):
-                old_left, new_left, line_no = old_left - 1, new_left - 1, line_no + 1
+            if tag in (" ", "", "+"):
+                if hunk is not None:
+                    hunk.append((line_no, body, tag == "+"))
+                line_no, new_left = line_no + 1, new_left - 1
+                old_left -= tag != "+"
             elif tag == "-":
                 old_left -= 1
-            elif tag == "+":
-                if current is not None:
-                    current.append((line_no, body))
-                new_left, line_no = new_left - 1, line_no + 1
             continue
         if line.startswith(("--- ", "+++ ")):
-            path = line[4:].split("\t")[0].strip()
-            if path != "/dev/null":
-                path = path[2:] if path[:2] in ("a/", "b/") else path
-                touched.add(path)
-                if line.startswith("+++ "):
-                    current = added.setdefault(path, [])
-            elif line.startswith("+++ "):
-                current = None
+            name = line[4:].split("\t")[0].strip()
+            if name != "/dev/null":
+                name = name[2:] if name[:2] in ("a/", "b/") else name
+                touched.add(name)
+            if line.startswith("+++ "):
+                path = None if name == "/dev/null" else name
         elif match := HUNK.match(line):
             old_left = int(match[1]) if match[1] is not None else 1
             line_no = int(match[2])
             new_left = int(match[3]) if match[3] is not None else 1
-    return touched, added
+            hunk = None
+            if path:
+                hunk = []
+                hunks.setdefault(path, []).append(hunk)
+    return touched, hunks
 
 
-def _comment_problem(path: str, body: str) -> str | None:
+def _added(hunks: dict[str, list[Hunk]]) -> dict[str, list[tuple[int, str]]]:
+    return {path: [(n, body) for hunk in file_hunks for n, body, new in hunk if new]
+            for path, file_hunks in hunks.items()}
+
+
+DOCSTRING = re.compile(r"""^[rbuRBU]{0,2}("{3}|'{3})""")
+BLOCKS = {".py": None, ".html": ("<!--", "-->"), ".htm": ("<!--", "-->"),
+          ".css": ("/*", "*/"), **dict.fromkeys(
+              (".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx", ".go"),
+              ("/*", "*/"))}
+
+
+def _comment_problems(path: str, file_hunks: list[Hunk]) -> list[str]:
+    """Added lines that are, or sit inside, a comment or docstring, using each hunk's context."""
     suffix = PurePosixPath(path).suffix.lower()
     markers = COMMENT_MARKERS.get(suffix)
     if markers is None:
-        return f"plant.patch adds lines to {path}, a file type check can't read for comments"
-    code = STRINGS.sub("", body).strip()
-    docstring = suffix == ".py" and body.strip() and (
-        not code or body.strip().startswith(('"""', "'''")))
-    if docstring or any(marker in code for marker in markers):
-        return f"plant.patch adds a comment: {path}"
-    return None
+        return [f"plant.patch adds lines to {path}, a file type check can't read for comments"]
+    block = BLOCKS.get(suffix)
+    hits = []
+    for hunk in file_hunks:
+        inside = False
+        for n, body, new in hunk:
+            code = STRINGS.sub("", body).strip()
+            if suffix == ".py":
+                quotes = body.count('"""') + body.count("'''")
+                hint = inside or bool(DOCSTRING.match(body.strip())) or (
+                    bool(body.strip()) and not code) or "#" in code
+                inside ^= quotes % 2 == 1
+            else:
+                hint = inside or any(marker in code for marker in markers) or (
+                    block == ("/*", "*/") and code.startswith("*"))
+                if block:
+                    start, end = body.rfind(block[0]), body.rfind(block[1])
+                    inside = start > end if start != -1 else (inside and end == -1)
+            if new and hint:
+                hits.append(f"plant.patch adds a comment: {path}:{n}")
+    return hits
 
 
 def _is_test_file(path: str) -> bool:
@@ -260,13 +292,14 @@ def check_case(folder: Path) -> list[str]:
         patch = (folder / "plant.patch").read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         return [*problems, f"plant.patch is unreadable: {_last_line(str(exc))}"]
-    touched, added = parse_patch(patch)
-    if not added:
+    touched, hunks = parse_patch(patch)
+    added = _added(hunks)
+    if not any(added.values()):
         problems.append("plant.patch adds no lines")
     problems += [f"plant.patch touches a test or fixture file: {p}"
                  for p in sorted(touched) if _is_test_file(p)]
-    problems += sorted({p for path, lines in added.items() for _, body in lines
-                        if (p := _comment_problem(path, body))})
+    problems += [p for path in sorted(added) if added[path]
+                 for p in _comment_problems(path, hunks[path])]
     return problems + _plant_problems(case["planted"], added)
 
 
@@ -280,6 +313,8 @@ def _scorable_case(folder: Path) -> dict:
     """A case whose fields and planted entries are well-formed; its patch isn't needed to score."""
     case = load_case(folder)
     problems = [f"case.json has no {key}" for key in FIELDS if key not in case]
+    if not problems and case["id"] != folder.name:
+        problems.append(f"id {case['id']!r} isn't the folder's name")
     if not problems:
         problems = _field_problems(case)
         if not isinstance(case["planted"], list):
@@ -429,10 +464,14 @@ def _verdict(reply: str) -> str:
 
 
 def _installs(repo: Path, case: dict) -> list:
-    scoped = subprocess.run(
-        [sys.executable, str(ROOT / "scripts" / "scope.py"), str(repo), *case["paths"],
-         "--max", str(case["max"])], capture_output=True, text=True, encoding="utf-8",
-        errors="replace", stdin=subprocess.DEVNULL)
+    try:
+        scoped = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "scope.py"), str(repo), *case["paths"],
+             "--max", str(case["max"]), "--budget", str(case["budget"])], capture_output=True,
+            text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+            timeout=GIT_TIMEOUT)
+    except subprocess.TimeoutExpired:
+        raise Fail(f"scope.py took longer than {GIT_TIMEOUT}s") from None
     try:
         installs = json.loads(scoped.stdout).get("installs") if scoped.returncode == 0 else None
     except (json.JSONDecodeError, AttributeError):
@@ -451,6 +490,21 @@ instructions). When it returns, reply with only its last line, the one starting 
 {fence}markdown
 {draft}
 {fence}"""
+
+
+def _hunters_ran(cost_log: Path) -> bool:
+    try:
+        lines = cost_log.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict) and row.get("stage") == "hunt":
+            return True
+    return False
 
 
 def _fence(text: str) -> str:
@@ -483,11 +537,16 @@ def run_case(case: dict, folder: Path, n: int, run_dir: Path, args: argparse.Nam
         repo = prepare(folder, args.work)
         local = Path.home() / ".bug-hunter" / "local" / repo.name
         paths = " ".join(case["paths"])
+        # Before any spending, so a scope.py failure costs nothing.
+        bad_drafts = sorted((folder / "bad-drafts").glob("*.md"))
+        installs = json.dumps(_installs(repo, case)) if bad_drafts else "[]"
         if case["tool"] == "hunt":
             first = claude(repo, f"/hunt {paths} --max {case['max']} --yes --budget "
                                  f"{case['budget']} --cost-log \"{here / 'cost.jsonl'}\"")
             claude(repo, "Save all", resume=session(first))
             source = local / "drafts"
+            if not source.is_dir() and not _hunters_ran(here / "cost.jsonl"):
+                raise Fail("/hunt didn't run: no hunter in its cost log and no drafts saved")
         else:
             first = claude(repo, f"/audit {paths} --max {case['max']}")
             claude(repo, "yes, offline", resume=session(first))
@@ -497,8 +556,6 @@ def run_case(case: dict, folder: Path, n: int, run_dir: Path, args: argparse.Nam
         for path in sorted(source.glob("*.md")) if source.is_dir() else []:
             if re.fullmatch(r"\d+\.md", path.name):
                 shutil.copyfile(path, found / path.name)
-        bad_drafts = sorted((folder / "bad-drafts").glob("*.md"))
-        installs = json.dumps(_installs(repo, case)) if bad_drafts else "[]"
         for bad in bad_drafts:
             text = bad.read_text(encoding="utf-8", errors="replace").strip()
             scratch = Path(tempfile.mkdtemp(dir=args.work, prefix=".verify-"))
@@ -527,6 +584,8 @@ def _select(args: argparse.Namespace) -> list[tuple[dict, Path]]:
             raise Fail(f"no case {', '.join(unknown)} in {args.cases}")
         folders = [by_name[c] for c in args.case]
     chosen = [(_valid_case(folder), folder) for folder in folders]
+    for case, _folder in chosen:
+        _labels(args.labels, case["id"])  # a broken labels file fails now, before any spending
     if args.quick:
         # One /hunt case per stack: the one holding the stack's bad drafts, else the first.
         picked: dict[str, tuple[dict, Path]] = {}
@@ -546,6 +605,14 @@ def _select(args: argparse.Namespace) -> list[tuple[dict, Path]]:
 def _head() -> str:
     head = _git(ROOT, "rev-parse", "--short", "HEAD")
     return head.stdout.strip() if head.returncode == 0 else "unknown"
+
+
+def _free_name(out: Path, name: str) -> Path:
+    path, suffix = out / name, 1
+    while path.exists():
+        suffix += 1
+        path = out / f"{name}-{suffix}"
+    return path
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -575,15 +642,11 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     head = _head()
     stamp = datetime.now(UTC)
-    name = f"{stamp:%Y-%m-%d}-{head}"
-    suffix = 1
-    while (args.out / name).exists():
-        suffix += 1
-        name = f"{stamp:%Y-%m-%d}-{head}-{suffix}"
-    # Built under a hidden name and renamed when done, so a killed run leaves no result folder.
-    run_dir = args.out / f".{name}.partial"
-    _remove(run_dir)
-    run_dir.mkdir(parents=True)
+    # Built under a hidden name of its own, so a killed run leaves no result folder and two
+    # runs never share one.
+    args.out.mkdir(parents=True, exist_ok=True)
+    run_dir = Path(tempfile.mkdtemp(dir=args.out, prefix=f".{stamp:%Y-%m-%d}-{head}-",
+                                    suffix=".partial"))
     meta = {"model": args.model, "claude_version": _last_line(version.stdout),
             "bug_hunter_commit": head, "started": f"{stamp:%Y-%m-%dT%H:%M:%SZ}",
             "runs": args.runs}
@@ -596,9 +659,13 @@ def cmd_run(args: argparse.Namespace) -> int:
             print(f"{case['id']} run {n}: {entry['status']}"
                   + (f" ({entry['reason']})" if entry["reason"] else ""), flush=True)
     _write_json(run_dir / "run.json", {"meta": meta, "cases": entries})
-    result = score(run_dir, args.cases, args.labels)
-    final = args.out / name
+    final = _free_name(args.out, f"{stamp:%Y-%m-%d}-{head}")
     run_dir.rename(final)
+    try:
+        result = score(final, args.cases, args.labels)
+    except Fail as exc:
+        raise Fail(f"{exc}; the run is kept in {final}: fix that, then rerun "
+                   f"`python3 bench/bench.py score {final}`") from None
     print(report(result))
     print(f"result: {final / 'result.json'}")
     return 1 if result["total"]["failed"] else 0
@@ -893,27 +960,43 @@ def report(a: dict, b: dict | None = None) -> str:
                      f"{sorted(set(a['cases']) ^ set(b['cases']))} differ")
     lines = [*notes, "| case | found before | found after | change | | wrong before → after "
                      "| USD before → after |", "|---|---|---|---|---|---|---|"]
-    per_run: list[dict[int, float]] = [{}, {}]
+    # Totals add each case's mean (and its min and max for the range), only for cases ok on
+    # both sides, so a failed run never counts as 0 and unequal run counts don't skew them.
+    sums = {key: [[0.0, 0.0, 0.0], [0.0, 0.0, 0.0]] for key in ("found", "wrong", "usd")}
     left_out = []
     for case_id in sorted(set(a["cases"]) | set(b["cases"])):
         left, right = a["cases"].get(case_id, {}), b["cases"].get(case_id, {})
         lf, rf = _values(left, "found"), _values(right, "found")
-        if lf and rf:
-            for side, values in ((0, lf), (1, rf)):
-                for i, value in enumerate(values):
-                    per_run[side][i] = per_run[side].get(i, 0.0) + value
-        else:
-            left_out.append(case_id)
         lw, rw = _values(left, "wrong"), _values(right, "wrong")
         lu, ru = _values(left, "usd"), _values(right, "usd")
+        if lf and rf:
+            for key, pair in (("found", (lf, rf)), ("wrong", (lw, rw)), ("usd", (lu, ru))):
+                for side, values in enumerate(pair):
+                    total = sums[key][side]
+                    total[0] += _mean(values)
+                    total[1] += min(values)
+                    total[2] += max(values)
+        else:
+            left_out.append(case_id)
         lines.append(
             f"| {case_id} | {_spread(lf)} | {_spread(rf)} | {_change(lf, rf)} | "
             f"{'within noise' if _overlap(lf, rf) else ''} | "
             f"{_spread(lw)} → {_spread(rw)} {_change(lw, rw)} | "
             f"{_spread(lu)} → {_spread(ru)} {_change(lu, ru)} |")
-    lt, rt = list(per_run[0].values()), list(per_run[1].values())
-    lines.append(f"| total | {_spread(lt) if lt else 0} | {_spread(rt) if rt else 0} | "
-                 f"{_change(lt, rt)} | {'within noise' if _overlap(lt, rt) else ''} | | |")
+
+    def total_cell(key: str, side: int) -> str:
+        mean, low, high = sums[key][side]
+        return _num(mean) if low == high else f"{_num(mean)} ({_num(low)}–{_num(high)})"
+
+    def total_change(key: str) -> str:
+        return f"{sums[key][1][0] - sums[key][0][0]:+g}"
+
+    (_, l_low, l_high), (_, r_low, r_high) = sums["found"]
+    noise = "within noise" if r_low <= l_high and l_low <= r_high else ""
+    lines.append(f"| total | {total_cell('found', 0)} | {total_cell('found', 1)} | "
+                 f"{total_change('found')} | {noise} | "
+                 f"{total_cell('wrong', 0)} → {total_cell('wrong', 1)} {total_change('wrong')} | "
+                 f"{total_cell('usd', 0)} → {total_cell('usd', 1)} {total_change('usd')} |")
     if left_out:
         lines.append(f"\nleft out of the total (failed or missing on one side): "
                      f"{', '.join(left_out)}")

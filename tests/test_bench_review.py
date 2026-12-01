@@ -40,6 +40,15 @@ if os.environ.get("FAKE_PID") and prompt.startswith(("/hunt", "/audit")):
     time.sleep(60)
 local = Path.home() / ".bug-hunter" / "local" / cwd.name
 text = "done"
+if prompt.startswith("/hunt") and not os.environ.get("FAKE_NO_HUNT"):
+    cost_log = prompt.split("--cost-log ", 1)[1].strip().strip('"')
+    with open(cost_log, "a", encoding="utf-8") as out:
+        out.write(json.dumps({"stage": "hunt", "agent": "bug-hunter"}) + "\n")
+    if os.environ.get("FAKE_DRAFT"):
+        (local / "drafts").mkdir(parents=True, exist_ok=True)
+        (local / "drafts" / "01.md").write_text(os.environ["FAKE_DRAFT"], encoding="utf-8")
+if prompt.startswith("/hunt") and os.environ.get("FAKE_BREAK_LABELS"):
+    Path(os.environ["FAKE_BREAK_LABELS"]).write_text("not json", encoding="utf-8")
 if prompt == "yes, offline" and os.environ.get("FAKE_AUDIT_REPORT"):
     (local / "audit").mkdir(parents=True, exist_ok=True)
     (local / "audit" / "REPORT.md").write_text("# Report\n\nVerdict: Blocked\n", encoding="utf-8")
@@ -345,4 +354,142 @@ def test_interrupting_a_run_stops_claude(tmp_path, fake):
         pytest.fail("claude still running after the run was interrupted")
     assert sorted(p.name for p in (home / ".bug-hunter" / "local").iterdir()) == ["keep-me"]
     assert not list((tmp_path / "out").glob("[!.]*"))
+
+
+def commit_files(repo, files):
+    for path, text in files.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_text(text, encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@e", "commit", "-qm", "more"],
+                   cwd=repo, check=True)
+    return subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+JS = "/*\n * Helpers.\n */\nfunction f(a) {\n  return a;\n}\n"
+PY = 'def g(a):\n    """Return a.\n\n    Plainly.\n    """\n    return a\n'
+
+
+def test_check_refuses_lines_added_inside_comments(tmp_path):
+    repo, _ = make_upstream(tmp_path)
+    sha = commit_files(repo, {"calc/util.js": JS, "calc/g.py": PY})
+    cases = tmp_path / "cases"
+    hints = {
+        "star": ("calc/util.js", JS.replace(" * Helpers.\n", " * Helpers.\n * off by one\n"), 3),
+        "in-block": ("calc/util.js", JS.replace(" * Helpers.\n", " * Helpers.\n   off by one\n"),
+                     3),
+        "in-docstring": ("calc/g.py",
+                         PY.replace("    Plainly.\n", "    Plainly.\n    off by one\n"), 5),
+        "raw-docstring": ("calc/g.py", PY.replace("    return a\n", '    r"""x"""\n    return a\n'),
+                          6),
+    }
+    for case_id, (path, text, line) in hints.items():
+        make_case(cases, case_id, repo, sha, patch_of(repo, {path: text}),
+                  [{**P1, "file": path, "lines": [line, line]}])
+    code = JS.replace("return a;", "return a + 1;")
+    make_case(cases, "code-ok", repo, sha, patch_of(repo, {"calc/util.js": code}),
+              [{**P1, "file": "calc/util.js", "lines": [5, 5]}])
+
+    checked = bench("check", "--cases", cases)
+    assert checked.returncode == 1
+    for case_id in hints:
+        assert f" {case_id}:" in checked.stderr, (case_id, checked.stderr)
+    assert " code-ok:" not in checked.stderr
+
+
+def hunt_case(tmp_path, paths=None):
+    repo, sha = make_upstream(tmp_path)
+    case = make_case(tmp_path / "cases", "calc-hunt", repo, sha,
+                     patch_of(repo, {"calc/core.py": PLANTED_CORE}), [P1],
+                     bad={"bad-01.md": draft("No", "`calc/core.py`, `add`, line 2: no.")})
+    if paths:
+        data = json.loads((case / "case.json").read_text(encoding="utf-8"))
+        data["paths"] = paths
+        (case / "case.json").write_text(json.dumps(data), encoding="utf-8")
+    return case
+
+
+def test_a_run_is_never_lost_or_overwritten(tmp_path, fake):
+    env, _home, log = fake
+    hunt_case(tmp_path)
+    labels = tmp_path / "labels"
+    labels.mkdir()
+    (labels / "calc-hunt.json").write_text("not json", encoding="utf-8")
+
+    refused = run_bench(tmp_path, env, "calc-hunt")
+    assert refused.returncode == 1 and "calc-hunt.json" in refused.stderr
+    assert not log.exists() or not prompts(log)
+
+    (labels / "calc-hunt.json").write_text(json.dumps({"entries": []}), encoding="utf-8")
+    broken = run_bench(tmp_path, {**env, "FAKE_BREAK_LABELS": str(labels / "calc-hunt.json")},
+                       "calc-hunt")
+    assert broken.returncode == 1 and "Traceback" not in broken.stderr
+    kept = [p for p in (tmp_path / "out").iterdir() if not p.name.startswith(".")]
+    assert len(kept) == 1 and (kept[0] / "run.json").is_file()
+    assert "bench.py score" in broken.stderr and str(kept[0]) in broken.stderr
+
+    (labels / "calc-hunt.json").write_text(json.dumps({"entries": []}), encoding="utf-8")
+    again = run_bench(tmp_path, env, "calc-hunt")
+    assert again.returncode == 0, again.stderr
+    folders = sorted(p for p in (tmp_path / "out").iterdir() if not p.name.startswith("."))
+    assert len(folders) == 2 and (kept[0] / "run.json").is_file()
+
+
+def test_a_hunt_that_never_ran_fails_but_an_empty_one_scores_zero(tmp_path, fake):
+    env, _home, _log = fake
+    hunt_case(tmp_path)
+
+    never = run_bench(tmp_path, {**env, "FAKE_NO_HUNT": "1"}, "calc-hunt")
+    assert never.returncode == 1
+    out = tmp_path / "out"
+    row = only_result(out)["cases"]["calc-hunt"]["runs"][0]
+    assert row["status"] == "failed" and "didn't run" in row["reason"]
+
+    shutil.rmtree(out)
+    empty = run_bench(tmp_path, env, "calc-hunt")
+    assert empty.returncode == 0, empty.stderr
+    row = only_result(out)["cases"]["calc-hunt"]["runs"][0]
+    assert row["status"] == "ok" and row["found"] == []
+
+
+def test_installs_are_found_before_any_spending(tmp_path, fake):
+    env, _home, log = fake
+    hunt_case(tmp_path, paths=["nowhere"])
+
+    run = run_bench(tmp_path, env, "calc-hunt")
+    assert run.returncode == 1
+    row = only_result(tmp_path / "out")["cases"]["calc-hunt"]["runs"][0]
+    assert row["status"] == "failed" and "scope.py" in row["reason"]
+    assert not log.exists() or not prompts(log)
+
+
+def test_report_totals_use_each_cases_mean(tmp_path):
+    before = result_file(tmp_path / "a.json", "opus", {"x": [3, 3], "y": [2, 2]})
+    after = result_file(tmp_path / "b.json", "opus", {"x": [4, 4], "y": [2, 2]})
+    data = json.loads(before.read_text(encoding="utf-8"))
+    data["cases"]["y"]["runs"][1].update({"status": "failed", "reason": "boom"})
+    before.write_text(json.dumps(data), encoding="utf-8")
+
+    report = bench("report", before, after)
+    assert report.returncode == 0, report.stderr
+    total = next(line for line in report.stdout.splitlines()
+                 if line.lstrip("| ").lower().startswith("total"))
+    assert "| 5 | 6 | +1 |" in total
+
+
+def test_score_refuses_a_case_whose_id_isnt_its_folder(tmp_path):
+    repo, sha = make_upstream(tmp_path)
+    cases = tmp_path / "cases"
+    folder = make_case(cases, "good", repo, sha, patch_of(repo, {"calc/core.py": PLANTED_CORE}),
+                       [P1])
+    data = json.loads((folder / "case.json").read_text(encoding="utf-8"))
+    data["id"] = "../elsewhere"
+    (folder / "case.json").write_text(json.dumps(data), encoding="utf-8")
+    run_dir = tmp_path / "run"
+    write_run(run_dir, {"good": {}})
+
+    scored = bench("score", run_dir, "--cases", cases, "--labels", tmp_path / "labels")
+    assert scored.returncode == 1 and scored.stderr.startswith("error:")
+    assert len(scored.stderr.strip().splitlines()) == 1
 
