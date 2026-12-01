@@ -4,11 +4,6 @@
     "claude-code"
   ],
   "files": {
-    ".github/workflows/sdlc-verify.yml": {
-      "class": "seeded",
-      "sha256": "0a8bc8749b03320de5a1429f1e967e8bb298dfd2622e6541fc8e36bd877e1341",
-      "template": "builtin:ci"
-    },
     ".sdlc/ci/invariants.py": {
       "class": "seeded",
       "sha256": "ee1c85131dbf950d9504e3208b848e306066d59a5da3487fc9c6ddd58340d288",
@@ -211,5 +206,7 @@
       }
     }
   },
-  "declined": []
+  "declined": [
+    ".github/workflows/sdlc-verify.yml"
+  ]
 }
