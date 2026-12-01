@@ -1,0 +1,106 @@
+diff --git a/lib/formats.js b/lib/formats.js
+index 22e78c4..6b18d7f 100644
+--- a/lib/formats.js
++++ b/lib/formats.js
+@@ -1,7 +1,7 @@
+ 'use strict';
+ 
+ var replace = String.prototype.replace;
+-var percentTwenties = /%20/g;
++var percentTwenties = /%20/;
+ 
+ var Format = {
+     RFC1738: 'RFC1738',
+diff --git a/lib/parse.js b/lib/parse.js
+index 400d022..e736162 100644
+--- a/lib/parse.js
++++ b/lib/parse.js
+@@ -16,7 +16,7 @@ var isPlainContainer = function isPlainContainer(value) {
+         return true;
+     }
+     var proto = getPrototypeOf(value);
+-    return proto === Object.prototype || proto === null;
++    return proto === Object.prototype;
+ };
+ 
+ var emptyCopyOf = function emptyCopyOf(value) {
+@@ -65,7 +65,7 @@ var defaults = {
+     allowSparse: false,
+     arrayLimit: 20,
+     charset: 'utf-8',
+-    charsetSentinel: false,
++    charsetSentinel: true,
+     comma: false,
+     decodeBracketsInKeys: false,
+     decodeDotInKeys: false,
+@@ -195,7 +195,7 @@ var parseValues = function parseQueryStringValues(str, options) {
+     var obj = { __proto__: null };
+     var combined = { __proto__: null };
+ 
+-    var cleanStr = options.ignoreQueryPrefix ? str.replace(/^\?/, '') : str;
++    var cleanStr = options.ignoreQueryPrefix ? str.replace(/\?/, '') : str;
+     cleanStr = cleanStr.replace(/%5B/gi, '[').replace(/%5D/gi, ']');
+ 
+     var limit = options.parameterLimit === Infinity ? void undefined : options.parameterLimit;
+@@ -323,7 +323,7 @@ var parseObject = function (chain, val, options, valuesParsed) {
+                 // leaf is already an overflow object, preserve it
+                 obj = leaf;
+             } else {
+-                obj = options.allowEmptyArrays && (leaf === '' || (options.strictNullHandling && leaf === null))
++                obj = options.allowEmptyArrays && (leaf === '' || (options.strictNullHandling || leaf === null))
+                     ? []
+                     : utils.combine(
+                         [],
+@@ -540,7 +540,7 @@ var normalizeParseOptions = function normalizeParseOptions(opts) {
+         duplicates: duplicates,
+         ignoreQueryPrefix: opts.ignoreQueryPrefix === true,
+         interpretNumericEntities: typeof opts.interpretNumericEntities === 'boolean' ? opts.interpretNumericEntities : defaults.interpretNumericEntities,
+-        parameterLimit: typeof opts.parameterLimit === 'number' ? opts.parameterLimit : defaults.parameterLimit,
++        parameterLimit: opts.parameterLimit || defaults.parameterLimit,
+         parseArrays: opts.parseArrays !== false,
+         plainObjects: typeof opts.plainObjects === 'boolean' ? opts.plainObjects : defaults.plainObjects,
+         strictDepth: typeof opts.strictDepth === 'boolean' ? !!opts.strictDepth : defaults.strictDepth,
+diff --git a/lib/stringify.js b/lib/stringify.js
+index a14a090..ea18ff5 100644
+--- a/lib/stringify.js
++++ b/lib/stringify.js
+@@ -199,7 +199,7 @@ var stringify = function stringify(
+             ? key.value
+             : obj[key];
+ 
+-        if (skipNulls && value === null) {
++        if (skipNulls && !value) {
+             continue;
+         }
+ 
+@@ -315,7 +315,7 @@ var normalizeStringifyOptions = function normalizeStringifyOptions(opts) {
+         charset: charset,
+         charsetSentinel: typeof opts.charsetSentinel === 'boolean' ? opts.charsetSentinel : defaults.charsetSentinel,
+         commaRoundTrip: !!opts.commaRoundTrip,
+-        delimiter: typeof opts.delimiter === 'undefined' ? defaults.delimiter : opts.delimiter,
++        delimiter: opts.delimiter || defaults.delimiter,
+         depth: typeof opts.depth === 'number' ? opts.depth : defaults.depth,
+         encode: typeof opts.encode === 'boolean' ? opts.encode : defaults.encode,
+         encodeBracketsInKeys: typeof opts.encodeBracketsInKeys === 'boolean' ? opts.encodeBracketsInKeys : defaults.encodeBracketsInKeys,
+diff --git a/lib/utils.js b/lib/utils.js
+index 8639b06..1712af7 100644
+--- a/lib/utils.js
++++ b/lib/utils.js
+@@ -301,7 +301,7 @@ var decode = function (str, defaultDecoder, charset) {
+         return str.indexOf('+') === -1 ? str : str.replace(/\+/g, ' ');
+     }
+ 
+-    var strWithoutPlus = str.replace(/\+/g, ' ');
++    var strWithoutPlus = str.replace(/\+/, ' ');
+     if (charset === 'iso-8859-1') {
+         // unescape never throws, no try...catch needed:
+         return strWithoutPlus.replace(/%[0-9a-f]{2}/gi, unescape);
+@@ -433,7 +433,7 @@ var encode = function encode(str, defaultEncoder, charset, kind, format) {
+                 piece = segment.charAt(i);
+             } else if (c < 0x80) {
+                 piece = hexTable[c];
+-            } else if (c < 0x800) {
++            } else if (c <= 0x800) {
+                 piece = hexTable[0xC0 | (c >> 6)]
+                     + hexTable[0x80 | (c & 0x3F)];
+             } else if (c < 0xD800 || c >= 0xE000) {

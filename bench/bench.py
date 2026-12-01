@@ -750,6 +750,10 @@ def main(argv: list[str] | None = None) -> int:
     rep.add_argument("results", type=Path, nargs="+")
 
     args = parser.parse_args(argv)
+    # git apply and claude run in other folders, so a relative path would point elsewhere there.
+    for name in ("case", "cases", "labels", "work", "out", "run_dir"):
+        if isinstance(getattr(args, name, None), Path):
+            setattr(args, name, getattr(args, name).resolve())
     if args.command == "run" and args.runs < 1:
         parser.error("--runs must be 1 or more")
     if args.command == "report" and len(args.results) > 2:

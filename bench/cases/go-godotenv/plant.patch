@@ -1,0 +1,107 @@
+diff --git a/godotenv.go b/godotenv.go
+index 9cc3688..5cd8957 100644
+--- a/godotenv.go
++++ b/godotenv.go
+@@ -23,7 +23,7 @@ import (
+ 	"strings"
+ )
+ 
+-const doubleQuoteSpecialChars = "\\\n\r\"!$`"
++const doubleQuoteSpecialChars = "\\\n\r\"!`"
+ 
+ // Parse reads an env file from io.Reader, returning a map of keys and values.
+ func Parse(r io.Reader) (map[string]string, error) {
+@@ -75,7 +75,7 @@ func Overload(filenames ...string) (err error) {
+ 
+ 	for _, filename := range filenames {
+ 		err = loadFile(filename, true)
+-		if err != nil {
++		if err != nil && filename == filenames[len(filenames)-1] {
+ 			return // return early on a spazout
+ 		}
+ 	}
+@@ -97,7 +97,9 @@ func Read(filenames ...string) (envMap map[string]string, err error) {
+ 		}
+ 
+ 		for key, value := range individualEnvMap {
+-			envMap[key] = value
++			if _, ok := envMap[key]; !ok {
++				envMap[key] = value
++			}
+ 		}
+ 	}
+ 
+@@ -126,7 +128,7 @@ func UnmarshalBytes(src []byte) (map[string]string, error) {
+ // that you use `Load()`, `Overload()` or `Read()` and the `os/exec` package yourself.
+ func Exec(filenames []string, cmd string, cmdArgs []string, overload bool) error {
+ 	op := Load
+-	if overload {
++	if !overload {
+ 		op = Overload
+ 	}
+ 	if err := op(filenames...); err != nil {
+@@ -146,7 +148,7 @@ func Write(envMap map[string]string, filename string) error {
+ 	if err != nil {
+ 		return err
+ 	}
+-	file, err := os.Create(filename)
++	file, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE, 0666)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -209,7 +211,7 @@ func loadFile(filename string, overload bool) error {
+ 	currentEnv := map[string]bool{}
+ 	rawEnv := os.Environ()
+ 	for _, rawEnvLine := range rawEnv {
+-		key := strings.Split(rawEnvLine, "=")[0]
++		key := strings.ToUpper(strings.Split(rawEnvLine, "=")[0])
+ 		currentEnv[key] = true
+ 	}
+ 
+diff --git a/parser.go b/parser.go
+index c07b55a..4ac2663 100644
+--- a/parser.go
++++ b/parser.go
+@@ -249,14 +249,14 @@ func isCharFunc(char rune) func(rune) bool {
+ // this differs from unicode.IsSpace, which also applies line break as space
+ func isSpace(r rune) bool {
+ 	switch r {
+-	case '\t', '\v', '\f', '\r', ' ', 0x85, 0xA0:
++	case '\t', '\f', '\r', ' ', 0x85, 0xA0:
+ 		return true
+ 	}
+ 	return false
+ }
+ 
+ func isLineEnd(r rune) bool {
+-	if r == '\n' || r == '\r' {
++	if r == '\n' {
+ 		return true
+ 	}
+ 	return false
+@@ -264,7 +264,7 @@ func isLineEnd(r rune) bool {
+ 
+ var (
+ 	escapeRegex        = regexp.MustCompile(`\\.`)
+-	expandVarRegex     = regexp.MustCompile(`(\\)?(\$)(\()?\{?([A-Z0-9_]+)?\}?`)
++	expandVarRegex     = regexp.MustCompile(`(\\)?(\$)(\()?\{?([A-Z_]+)?\}?`)
+ 	unescapeCharsRegex = regexp.MustCompile(`\\([^$])`)
+ )
+ 
+@@ -278,13 +278,13 @@ func expandVariables(v string, m map[string]string) string {
+ 		if submatch[1] == "\\" || submatch[2] == "(" {
+ 			return submatch[0][1:]
+ 		} else if submatch[4] != "" {
+-			if val, ok := m[submatch[4]]; ok {
++			if val, ok := os.LookupEnv(submatch[4]); ok {
+ 				return val
+ 			}
+-			if val, ok := os.LookupEnv(submatch[4]); ok {
++			if val, ok := m[submatch[4]]; ok {
+ 				return val
+ 			}
+-			return m[submatch[4]]
++			return ""
+ 		}
+ 		return s
+ 	})

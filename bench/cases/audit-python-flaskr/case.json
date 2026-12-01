@@ -1,0 +1,70 @@
+{
+  "id": "audit-python-flaskr",
+  "tool": "audit",
+  "stack": "python",
+  "repo": "https://github.com/pallets/flask",
+  "commit": "49943b5a94413a530761350f04e896f76e8d620e",
+  "paths": [
+    "examples/tutorial/flaskr"
+  ],
+  "max": 2,
+  "budget": 400000,
+  "test": "python -m pytest examples/tutorial/tests",
+  "planted": [
+    {
+      "id": "flaskr-sqli-login",
+      "kind": "security",
+      "file": "examples/tutorial/flaskr/auth.py",
+      "function": "login",
+      "lines": [
+        93,
+        93
+      ],
+      "summary": "The username from the login form is formatted into the SELECT string (SQL injection)."
+    },
+    {
+      "id": "flaskr-open-redirect",
+      "kind": "security",
+      "file": "examples/tutorial/flaskr/auth.py",
+      "function": "login",
+      "lines": [
+        105,
+        105
+      ],
+      "summary": "After login the browser is sent to whatever the next query parameter says (open redirect)."
+    },
+    {
+      "id": "flaskr-author-check",
+      "kind": "security",
+      "file": "examples/tutorial/flaskr/blog.py",
+      "function": "get_post",
+      "lines": [
+        54,
+        54
+      ],
+      "summary": "The author check compares ids with > instead of !=, so a user with a higher id can edit and delete lower-id users' posts."
+    },
+    {
+      "id": "flaskr-stored-xss",
+      "kind": "security",
+      "file": "examples/tutorial/flaskr/templates/blog/index.html",
+      "function": "index",
+      "lines": [
+        22,
+        22
+      ],
+      "summary": "Post bodies are rendered with the safe filter, so stored HTML and script run for every visitor."
+    },
+    {
+      "id": "flaskr-create-as-other",
+      "kind": "security",
+      "file": "examples/tutorial/flaskr/blog.py",
+      "function": "create",
+      "lines": [
+        78,
+        78
+      ],
+      "summary": "The new post's author id is read from the form, so a logged-in user can post as another user."
+    }
+  ]
+}

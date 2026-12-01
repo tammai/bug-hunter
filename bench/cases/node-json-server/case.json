@@ -1,0 +1,125 @@
+{
+  "id": "node-json-server",
+  "tool": "hunt",
+  "stack": "node",
+  "repo": "https://github.com/typicode/json-server",
+  "commit": "89a34a44b7a6a5311dc84f3b8a1b8b45c0905aea",
+  "paths": [
+    "src"
+  ],
+  "max": 2,
+  "budget": 400000,
+  "test": "pnpm test",
+  "planted": [
+    {
+      "id": "js-01",
+      "kind": "bug",
+      "file": "src/paginate.ts",
+      "function": "paginate",
+      "lines": [
+        13,
+        13
+      ],
+      "summary": "a negative _per_page is not clamped to 1, so the page is cut with a negative slice end"
+    },
+    {
+      "id": "js-02",
+      "kind": "bug",
+      "file": "src/service.ts",
+      "function": "Service.#updateOrPatchById",
+      "lines": [
+        180,
+        180
+      ],
+      "summary": "PUT/PATCH by id replaces the record after the one it matched"
+    },
+    {
+      "id": "js-03",
+      "kind": "bug",
+      "file": "src/service.ts",
+      "function": "Service.find",
+      "lines": [
+        138,
+        138
+      ],
+      "summary": "_page=0 skips pagination and returns the bare array"
+    },
+    {
+      "id": "js-04",
+      "kind": "bug",
+      "file": "src/service.ts",
+      "function": "Service.#updateOrPatch",
+      "lines": [
+        160,
+        160
+      ],
+      "summary": "PATCH on a single-object resource cannot change a field that already exists"
+    },
+    {
+      "id": "js-05",
+      "kind": "bug",
+      "file": "src/parse-where.ts",
+      "function": "setPathOp",
+      "lines": [
+        37,
+        37
+      ],
+      "summary": "values of an :in filter keep the space after the comma, so ' b' never matches 'b'"
+    },
+    {
+      "id": "js-06",
+      "kind": "bug",
+      "file": "src/random-id.ts",
+      "function": "randomId",
+      "lines": [
+        4,
+        4
+      ],
+      "summary": "generated ids use standard base64, so they can hold '/', '+' and a trailing '='"
+    },
+    {
+      "id": "js-07",
+      "kind": "bug",
+      "file": "src/bin.ts",
+      "function": "module scope",
+      "lines": [
+        123,
+        123
+      ],
+      "summary": "a db file holding only whitespace is not reset to {} and the server crashes on parse"
+    },
+    {
+      "id": "js-08",
+      "kind": "bug",
+      "file": "src/app.ts",
+      "function": "createApp",
+      "lines": [
+        147,
+        147
+      ],
+      "summary": "PUT /:name/:id merges into the record instead of replacing it"
+    },
+    {
+      "id": "js-09",
+      "kind": "bug",
+      "file": "src/service.ts",
+      "function": "Service.create",
+      "lines": [
+        150,
+        150
+      ],
+      "summary": "a POSTed record is put at the front of the collection instead of the end"
+    },
+    {
+      "id": "js-10",
+      "kind": "bug",
+      "file": "src/bin.ts",
+      "function": "module scope",
+      "lines": [
+        119,
+        119
+      ],
+      "summary": "a missing db file exits with status 0"
+    }
+  ]
+}

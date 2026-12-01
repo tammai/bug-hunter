@@ -1,0 +1,125 @@
+{
+  "id": "node-qs",
+  "tool": "hunt",
+  "stack": "node",
+  "repo": "https://github.com/ljharb/qs",
+  "commit": "6a4529519ff4129263dde98fc50074bec248b20e",
+  "paths": [
+    "lib"
+  ],
+  "max": 2,
+  "budget": 400000,
+  "test": "npm run tests-only",
+  "planted": [
+    {
+      "id": "qs-01",
+      "kind": "bug",
+      "file": "lib/utils.js",
+      "function": "encode",
+      "lines": [
+        436,
+        436
+      ],
+      "summary": "U+0800 is encoded as a two-byte sequence, giving invalid UTF-8"
+    },
+    {
+      "id": "qs-02",
+      "kind": "bug",
+      "file": "lib/utils.js",
+      "function": "decode",
+      "lines": [
+        304,
+        304
+      ],
+      "summary": "only the first '+' becomes a space in a value that also holds a percent escape"
+    },
+    {
+      "id": "qs-03",
+      "kind": "bug",
+      "file": "lib/formats.js",
+      "function": "formatters.RFC1738",
+      "lines": [
+        4,
+        4
+      ],
+      "summary": "RFC1738 format turns only the first %20 into '+'"
+    },
+    {
+      "id": "qs-04",
+      "kind": "bug",
+      "file": "lib/stringify.js",
+      "function": "stringify",
+      "lines": [
+        202,
+        202
+      ],
+      "summary": "skipNulls also drops nested 0, '' and false values"
+    },
+    {
+      "id": "qs-05",
+      "kind": "bug",
+      "file": "lib/parse.js",
+      "function": "parseValues",
+      "lines": [
+        198,
+        198
+      ],
+      "summary": "ignoreQueryPrefix removes the first '?' anywhere, not only a leading one"
+    },
+    {
+      "id": "qs-06",
+      "kind": "bug",
+      "file": "lib/parse.js",
+      "function": "parseObject",
+      "lines": [
+        326,
+        326
+      ],
+      "summary": "allowEmptyArrays with strictNullHandling turns every a[]=x into an empty array"
+    },
+    {
+      "id": "qs-07",
+      "kind": "bug",
+      "file": "lib/parse.js",
+      "function": "defaults",
+      "lines": [
+        68,
+        68
+      ],
+      "summary": "charsetSentinel defaults to true, so a utf8= parameter is swallowed when no options are given"
+    },
+    {
+      "id": "qs-08",
+      "kind": "bug",
+      "file": "lib/stringify.js",
+      "function": "normalizeStringifyOptions",
+      "lines": [
+        318,
+        318
+      ],
+      "summary": "an empty-string delimiter falls back to '&'"
+    },
+    {
+      "id": "qs-09",
+      "kind": "bug",
+      "file": "lib/parse.js",
+      "function": "isPlainContainer",
+      "lines": [
+        19,
+        19
+      ],
+      "summary": "parse() of an object holding a null-prototype object mutates the caller's input"
+    },
+    {
+      "id": "qs-10",
+      "kind": "bug",
+      "file": "lib/parse.js",
+      "function": "normalizeParseOptions",
+      "lines": [
+        543,
+        543
+      ],
+      "summary": "parameterLimit: 0 is treated as unset and falls back to 1000, so no parameters are dropped"
+    }
+  ]
+}

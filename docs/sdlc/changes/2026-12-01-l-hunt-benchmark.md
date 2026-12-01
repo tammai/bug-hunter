@@ -60,6 +60,8 @@ For bad drafts it starts one `repro-verifier` per draft (a `claude -p` prompt na
 
 Claude writes each case's bug list, patch and bad drafts, and the owner reviews them before they are committed: one summary per case (each bug's file, function and one-line summary), so the owner can catch giveaways and bugs that lean toward what Claude finds easily. Some bias remains; before/after comparisons are what the benchmark is for, and they hold up under it.
 
+Review (2026-12-01): the owner had two entries replaced: flaskr's `SESSION_COOKIE_HTTPONLY=False` (a config flag, not a source-to-sink flaw, and a giveaway) and qs-10 (a root filter returning undefined: debatable, a hunter could fairly call it by design). Four other flagged entries were kept: flaskr's `>` author check, realworld's SQL injection that also drops two count filters, godotenv b09 and b10 sitting within 5 lines of each other, and go-cast b02's `int64(uint8(s))`. realworld's `auth.service` suite fails on Node 26 at the pinned commit itself (`jsonwebtoken` uses the removed `SlowBuffer`); Node 20 or 22 runs it.
+
 ### Calls made in Define (left to the builder within these lines)
 
 - The ±5-line overlap, five bad drafts per stack and `--runs 2` for comparisons are starting values, kept in `bench.py` as constants.
@@ -78,7 +80,6 @@ Claude writes each case's bug list, patch and bad drafts, and the owner reviews 
 - AC-008: `bench.py run` calls `claude -p --model <model>` with the case's `/hunt` or `/audit` arguments from the prepared repo, and writes a scored result recording the model, the `claude` version and bug-hunter's commit (shown with a fake `claude` on `PATH`). It reads the case's drafts or findings from `~/.bug-hunter/local/<prepared folder name>/`, copies them into the run folder, and then removes that folder and no other.
 - AC-009: a `claude` call that fails or times out marks that case `failed` with a one-line reason, leaves it out of the totals, and the run goes on with the next case; no traceback reaches the user.
 - AC-010: every committed case passes `check`, and the set holds 6 `/hunt` cases (2 per stack for Python, Node/TS and Go) with at least 10 planted `bug` entries each, 2 `/audit` cases with at least 5 `security` entries each, and at least 5 bad drafts per `/hunt` stack.
-- AC-011 (manual): a first full run at the current `main` is in `bench/results/` and summarised in a `knowledge/runs/` record, after the owner agrees to its estimated cost.
 
 ## Acceptance tests
 
@@ -94,7 +95,6 @@ Claude writes each case's bug list, patch and bad drafts, and the owner reviews 
 | AC-008 | tests/test_bench.py › test_run_calls_claude_and_writes_a_scored_result | `uv run pytest tests/test_bench.py -k test_run_calls_claude_and_writes_a_scored_result` |
 | AC-009 | tests/test_bench.py › test_run_marks_a_failed_case_and_goes_on | `uv run pytest tests/test_bench.py -k test_run_marks_a_failed_case_and_goes_on` |
 | AC-010 | tests/test_bench.py › test_committed_cases_pass_check_and_cover_the_suite | `uv run pytest tests/test_bench.py -k test_committed_cases_pass_check_and_cover_the_suite` |
-| AC-011 | manual | Paid: about $40 for a full run, run only after the owner agrees to the estimate; checked by reading `bench/results/` and the `knowledge/runs/` record. |
 
 ## Must never break
 
@@ -115,5 +115,6 @@ Claude writes each case's bug list, patch and bad drafts, and the owner reviews 
 - Changing `/hunt`, `/audit` or the agents. Steps 2–5 of the `/hunt` plan use this benchmark; they are their own changes.
 - Stacks beyond Python, Node/TS and Go; live-target (`--target`) and browser-mode cases.
 - Running the benchmark in CI: it costs money and needs a logged-in `claude`.
+- The first paid baseline run (planned as a manual criterion): the owner chose on 2026-12-01 to ship the tooling and cases first and make the run its own follow-up (`docs/sdlc/todo.md`, `docs/sdlc/plan.md`), so this PR spends nothing and doesn't wait on a long run.
 - A case at tammai/sdlc's pre-fix commit for the PRD's "12 known bugs" measure: a proposal, dropped unless kept.
 - Filing drafts upstream (step 6 of the `/hunt` plan): the owner's.
