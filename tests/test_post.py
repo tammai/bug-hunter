@@ -1,14 +1,12 @@
 import json
 import os
 import shutil
+import tempfile
 from pathlib import Path
 
 import pytest
-from conftest import MKSTEMP_SPINS_ON_A_LOCKED_DIR, lock_dir, run_script, unlock_dir
+from conftest import lock_dir, run_script, unlock_dir
 from test_drafts import GOOD
-
-SPINS = ("this Python's tempfile retries a refused mkstemp 2**31 times on Windows, so post.py "
-         "spins on a locked folder instead of refusing it (fixed in Python 3.13)")
 
 
 def make_drafts(tmp_path, count=3):
@@ -127,8 +125,6 @@ def test_refuses_odd_numbers_duplicates_and_unusable_record(tmp_path, fake_gh):
     assert "Traceback" not in as_dir.stderr
     (drafts / "posted.json").rmdir()
 
-    if MKSTEMP_SPINS_ON_A_LOCKED_DIR:
-        pytest.skip(SPINS)
     lock_dir(drafts)
     try:
         locked = run_script("post", drafts, "1", "--label", "bug", env=env)
@@ -138,9 +134,35 @@ def test_refuses_odd_numbers_duplicates_and_unusable_record(tmp_path, fake_gh):
     assert creates(calls) == []
 
 
+def test_a_refused_create_fails_at_once(tmp_path, monkeypatch):
+    # Windows Python 3.12: a deny ACL refuses every create with PermissionError, and tempfile
+    # retries that up to TMP_MAX (2**31) times. Played in-process on any OS.
+    import post
+
+    folder = tmp_path / "drafts"
+    folder.mkdir()
+    real_open, opens = os.open, []
+
+    def refused(path, *args, **kwargs):
+        if os.path.dirname(os.fspath(path)) != os.fspath(folder):
+            return real_open(path, *args, **kwargs)
+        opens.append(path)
+        if len(opens) > 100:
+            raise RuntimeError("still retrying a refused create")
+        raise PermissionError(13, "Access is denied", os.fspath(path))
+
+    monkeypatch.setattr(tempfile, "TMP_MAX", 2**31)
+    monkeypatch.setattr(os, "open", refused)
+    monkeypatch.setattr(os, "name", "nt")
+
+    assert post._writable(folder) is False
+    assert len(opens) == 1
+    with pytest.raises(OSError):
+        post._record(folder / "posted.json", {"01": "https://github.com/o/r/issues/1"})
+    assert len(opens) == 2
+
+
 def test_shows_url_when_recording_fails_after_filing(tmp_path, fake_gh):
-    if MKSTEMP_SPINS_ON_A_LOCKED_DIR:
-        pytest.skip(SPINS)
     env, calls = fake_gh
     drafts = make_drafts(tmp_path)
     env["FAKE_GH_CHMOD_DIR"] = str(drafts)

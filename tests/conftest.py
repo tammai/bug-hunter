@@ -5,7 +5,6 @@ import stat
 import subprocess
 import sys
 import sysconfig
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -15,9 +14,6 @@ WINDOWS = os.name == "nt"
 # Add file and add subfolder only: denying all of (W) also denies SYNCHRONIZE, which breaks
 # listing the folder.
 EVERYONE_NO_NEW_ENTRIES = "*S-1-1-0:(WD,AD)"
-# Python 3.12's tempfile on Windows retries a refused mkstemp up to os.TMP_MAX (2**31) times
-# while os.access, blind to ACLs, calls the folder writable; 3.13 caps it at TMP_MAX = 20.
-MKSTEMP_SPINS_ON_A_LOCKED_DIR = WINDOWS and tempfile.TMP_MAX > 100
 
 
 @pytest.fixture(autouse=True, scope="session")

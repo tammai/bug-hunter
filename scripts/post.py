@@ -4,9 +4,9 @@ import argparse
 import json
 import os
 import re
+import secrets
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 from drafts import numbered, problems, title
@@ -19,9 +19,23 @@ def _fail(message: str) -> int:
     return 1
 
 
+def _create_temp(directory: Path, suffix: str = "") -> tuple[int, str]:
+    # Not tempfile.mkstemp: on Windows it retries a PermissionError up to TMP_MAX times
+    # (2**31 on Python 3.12), so a folder locked by a deny ACL hangs instead of refusing.
+    flags = (os.O_RDWR | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+             | getattr(os, "O_NOINHERIT", 0))
+    for _ in range(10):
+        path = os.path.join(directory, f".posted-{secrets.token_hex(8)}{suffix}")
+        try:
+            return os.open(path, flags, 0o600), path
+        except FileExistsError:
+            continue
+    raise FileExistsError(f"no free temporary name in {directory}")
+
+
 def _record(posted_file: Path, posted: dict[str, str]) -> None:
     # Atomic and synced, so a crash part way never leaves a half-written record behind.
-    fd, tmp = tempfile.mkstemp(dir=posted_file.parent, prefix=".posted-", suffix=".json")
+    fd, tmp = _create_temp(posted_file.parent, ".json")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as out:
             json.dump(posted, out, indent=2, sort_keys=True)
@@ -35,7 +49,7 @@ def _record(posted_file: Path, posted: dict[str, str]) -> None:
 
 def _writable(directory: Path) -> bool:
     try:
-        fd, tmp = tempfile.mkstemp(dir=directory, prefix=".posted-")
+        fd, tmp = _create_temp(directory)
     except OSError:
         return False
     os.close(fd)
