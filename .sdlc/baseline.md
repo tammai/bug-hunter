@@ -8,14 +8,13 @@
 
 Recorded: 2026-11-06 at commit bc45a9d, running `uv run pytest` on Windows 11 (Git Bash, uv's Python 3.13); added with the owner's OK in docs/sdlc/changes/2026-11-06-m-windows-isolation.md. Pruned 2026-11-22 in docs/sdlc/changes/2026-11-22-m-windows-suite.md: the other 17 rows pass on the `windows-latest` CI runner (run 45020995450).
 
-Both rows pass on Linux CI and on Windows with Python 3.13+. Neither is on the `/hunt` or `/audit` command path.
+Emptied 2026-12-01 in docs/sdlc/changes/2026-12-01-s-post-lock-py312.md: the two `tests/test_post.py` lock tests no longer skip on Python 3.12.
 
 ## Failing tests
 
 | Package | Test (file › name) | Failure, one line | Since |
 |---|---|---|---|
-| (root) | tests/test_post.py › test_refuses_odd_numbers_duplicates_and_unusable_record | Skips on Python 3.12 (tempfile retries a refused mkstemp 2^31 times); passes on 3.13+; ticket: post.py hangs on a locked drafts folder on 3.12. | 2026-11-06 |
-| (root) | tests/test_post.py › test_shows_url_when_recording_fails_after_filing | Skips on Python 3.12 (tempfile retries a refused mkstemp 2^31 times); passes on 3.13+; ticket: post.py hangs on a locked drafts folder on 3.12. | 2026-11-06 |
+| — | none | | |
 
 ## Lint and type errors
 
