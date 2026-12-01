@@ -8,7 +8,7 @@ It costs real money and needs a logged-in `claude`: about $4 per `/hunt` case, $
 
 ```bash
 python3 bench/bench.py check                   # every case is well-formed; free, offline
-python3 bench/bench.py run --quick             # prints the estimate and asks before spending
+python3 bench/bench.py run --quick             # one /hunt case per stack (the one with bad drafts); asks first
 python3 bench/bench.py run --runs 2 --yes      # all cases, twice each: use for before/after
 python3 bench/bench.py report bench/results/<before>/result.json bench/results/<after>/result.json
 ```
@@ -26,7 +26,7 @@ A case whose `claude` call fails or times out (`--timeout`, one hour by default)
 | found | planted bugs of the tool's kind that a kept draft (`/hunt`) or finding (`/audit`) blames: the same file, and the same function or lines within 5 of the planted ones. Several drafts on one bug count once. |
 | wrong | unmatched drafts you labelled `wrong` |
 | to triage | unmatched drafts nobody labelled yet: counted neither way |
-| verifier false passes | bad drafts (`bad-drafts/`) the repro-verifier said `REPRODUCES` |
+| verifier false passes | bad drafts (`bad-drafts/`) the repro-verifier said `REPRODUCES`. `result.json` also counts `cannot_run`: drafts the verifier couldn't run at all |
 | cost per real bug | USD / (found + drafts labelled `real` + planted bugs of the other kind it found) |
 
 Model runs vary. With `--runs 2` or more, `report` shows each value's range, and a comparison says "within noise" when the two sides' ranges of found bugs overlap. It says "not comparable" when the model, the `claude` version or the case set differ.
