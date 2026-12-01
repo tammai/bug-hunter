@@ -28,7 +28,7 @@ What it's for: the 19 B0 runs in `knowledge/runs/` measured only that kept draft
 - `bench/cases/<case>/plant.patch`: a unified diff against `commit`, applied with `git apply`.
 - `bench/cases/<case>/bad-drafts/*.md`: drafts in `/hunt`'s format for bugs that aren't there: a claim the code doesn't show, output the steps don't produce, a cited line that doesn't hold the quoted code. Five per `/hunt` stack. Each `/hunt` stack keeps them in its first case.
 - `bench/labels/<case>.json`: the owner's verdict on kept drafts that match no planted bug, keyed by root-cause file and function: `real` (a bug that was already in the upstream code) or `wrong`, with a one-line note.
-- `bench/results/<date>-<bug-hunter short sha>/`: one folder per run, committed, holding `run.json` (what happened), `result.json` and `result.md` (the score) and each case's drafts or findings under `<case>/<run>/found/`. It is built under a hidden `.<name>.partial` name and renamed when the run ends, so a killed run leaves no result folder.
+- `bench/results/<date>-<bug-hunter short sha>/`: one folder per run, committed, holding `run.json` (what happened), `result.json` and `result.md` (the score) and each case's drafts or findings under `<case>/<run>/found/`. It is built in a hidden folder of its own (`.<date>-<sha>-<random>.partial`, git-ignored) and renamed when every case has run, before scoring, so a killed run leaves no result folder, two runs never share one, and a run whose scoring fails is kept, visible, for `bench.py score`.
 - `bench/bench.py`: standard library only, Python 3.12, with subcommands `check`, `prepare`, `run`, `score` and `report`.
 - `bench/README.md`: how to run it, what it costs, how to add a case and how to label.
 
@@ -118,3 +118,24 @@ Review (2026-12-01): the owner had two entries replaced: flaskr's `SESSION_COOKI
 - The first paid baseline run (planned as a manual criterion): the owner chose on 2026-12-01 to ship the tooling and cases first and make the run its own follow-up (`docs/sdlc/todo.md`, `docs/sdlc/plan.md`), so this PR spends nothing and doesn't wait on a long run.
 - A case at tammai/sdlc's pre-fix commit for the PRD's "12 known bugs" measure: a proposal, dropped unless kept.
 - Filing drafts upstream (step 6 of the `/hunt` plan): the owner's.
+
+## Review
+
+**What fired:** the code review (`sdlc:code-reviewer` on opus), because the track is L; chosen by the agent without asking, as L allows. Security didn't fire: risk is low, no path is in `areas.sensitive` or `areas.migrations`, and case values reach `git` and `claude` as argument lists. UI didn't fire.
+
+**Round 1: FAIL** (4 high, 9 medium bugs, lows). Fixed test first in `tests/test_bench_review.py`:
+- H1 qualified function names never matched: names now compare exactly, or by one unambiguous dotted suffix.
+- H2 `result.md` written in place, nothing synced: every result file goes through one synced, atomic write.
+- H3 loaded JSON trusted after a presence check: case, run, label and result data are typed, with one-line errors and a last-resort catch.
+- H4 other-kind matches counted as real against AC-004/AC-006: the code was kept and the criteria amended (accepted by the owner at the trust-anchor question).
+- M1 Ctrl-C orphaned `claude` (process group killed); M2 a run without a session id, or an `/audit` without `REPORT.md`, now fails; M3 the verifier gets `scope.py`'s installs; M4 the draft is fenced longer than its own fences; M5 more root-cause spellings; M6 report totals leave out failed cases; M7 `--quick` prefers the case with bad drafts; M8 the comment check fails closed; M9 git never prompts and times out; M10 repo and paths are checked; L1 layout amended; L2 runs built under a hidden name; L4 `ProcessLookupError`; L6 lenient verdict line.
+
+**Round 2: FAIL** on two highs the round 1 fixes added: N1 the table-driven comment check dropped the `*` block-comment rule; N2 a scoring failure after a paid run hid the run, and the next same-day run deleted it. At the review cap the owner chose one more fix round. Fixed test first: the comment check reads each hunk's context (star lines, prose inside an existing block comment or docstring, `r"""`); each run has its own folder, renamed before scoring, named in the error when scoring fails, with labels checked before spending; also M-a (a hunt that never ran fails), M-b (installs worked out before spending), M-c (totals add each case's mean), L-a (a case's id must be its folder), L-c (`.gitignore` covers partial runs).
+
+**Round 3: PASS.** Its two bugs were fixed test first and closed by verify: C-2 (the scanner read `/*` inside strings and a closing `"""` as openers) and L-3 (a total with no comparable case said "within noise"). L-4 got a README sentence.
+
+**Tickets** (in `docs/sdlc/todo.md`): r3 C-1, L-1, L-2; r2 L-b, L-d, two rare M5 spellings; r1 L3, L5, L7 and the M9 test.
+
+**Drift and manual checks:** every drift line is in `## Deviations` (the `bench.py` functions are a script's, not public surface; the case files under task 3's folder; task 4 moved out). No `manual` criterion is left: the paid run (once AC-011) is follow-up C2b. A full run failed twice on `tests/test_live_proxy.py::test_budget_and_rate`, a timing race in code this change doesn't touch; it passes alone and on rerun, and is ticketed.
+
+**Learn:** two recurring defects filed in `docs/sdlc/recurring-defects.md`: a check rewritten into a table that drops an old rule, and a run folder named only from date and commit that the next run deletes.

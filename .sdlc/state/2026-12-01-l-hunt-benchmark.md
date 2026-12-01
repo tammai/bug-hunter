@@ -1,5 +1,5 @@
 # 2026-12-01-l-hunt-benchmark
-Status: active
+Status: done
 Process: 3
 Change: docs/sdlc/changes/2026-12-01-l-hunt-benchmark.md   (this feature's record for people)
 Track: L   (sized up because: approach unclear at start (repos, planting, scoring, cost); several distinct parts: tooling, runner, cases, first paid run; footprint: 30 files)
@@ -10,13 +10,13 @@ Started: 2026-12-01
 Base: 6daee1e
 Owner: tammai.it@gmail.com
 Tool: claude-code
-Verified: 0089581 tree 17a1ee273a1a95cc2b73c2167da1f99578f5e61f
-Current: Stage 2 – Build
+Verified: 4e88e04 tree b7ca098baf4e311b718ea051674f7d1cdcba8022
+Current: Stage 4 – Ship
 
 ## Stages
 - [x] 1 Define   — the change file, the plan sections below
 - [x] 2 Build
-- [ ] 3 Review   — the change file's ## Review
+- [x] 3 Review   — the change file's ## Review
 - [ ] 4 Ship     — PR: (Learn: knowledge, recurring-defects.md)
 
 ## How the build runs
@@ -52,6 +52,8 @@ inline, in order; the case authoring may move to a fresh session if the context 
 - 2026-12-01 Stage 3: fail — code review r1 FAIL: H1-H4, M1-M9, L4; fixing test first
 - 2026-12-01 Stage 2: pass
 - 2026-12-01 Stage 3: fail — code review r2 FAIL: N1, N2 (+ M-a, M-b, M-c, L-a, L-c); owner chose one more fix round (Review cap)
+- 2026-12-01 Stage 2: pass
+- 2026-12-01 Stage 3: pass
 
 ## Deviations
 - 2026-12-01 test-change tests/test_bench.py What: the fake claude's saved draft blames <package>/core.py, taken from the prepared folder's name, instead of always calc/core.py. Why: the test was wrong; in test_run_marks_a_failed_case_and_goes_on the 'other' case plants other/core.py, so the fake's draft could never match it. No assertion changed.
@@ -61,6 +63,7 @@ inline, in order; the case authoring may move to a fresh session if the context 
 - 2026-12-01 task 4 What: the first paid baseline run (AC-011) moved out of this feature into a follow-up (todo /hunt item 1a, plan C2b). Why: the owner chose to ship the tooling and cases first and spend nothing in this PR (AskUserQuestion, 2026-12-01). Effect: AC-011 removed from the change file; bench/results/ and knowledge/runs/ untouched here.
 - 2026-12-01 docs/sdlc/changes/2026-12-01-l-hunt-benchmark.md, bench/bench.py, bench/README.md, tests/test_bench_review.py What: review r1 fixes, test first in a new test file: qualified function names (H1), synced atomic writes for every result file (H2), typed case, run, label and result data with one-line errors and a last-resort catch (H3), AC-004/AC-006 amended to count other-kind matches as real (H4), Ctrl-C stops claude's process group (M1), no session id or no REPORT.md fails the case (M2), verifier gets scope.py's installs (M3) and a fence longer than the draft's (M4), more root-cause spellings (M5), report totals leave out failed cases (M6), --quick prefers the case with bad drafts (M7), comment check fails closed (M8), git never prompts and times out (M9), repo and paths checked (M10), ProcessLookupError ignored (L4), lenient verdict line (L6), results built under a .partial name (L2), results layout amended (L1). Why: code review r1 FAIL. Effect: AC-004/AC-006 wording now matches the code; score validates fields, not the patch.
 - 2026-12-01 bench/bench.py, tests/test_bench_review.py, .gitignore What: review r2 fixes, test first: the comment check reads each hunk's context, so star lines and prose inside an existing block comment or docstring, and r-prefixed docstrings, are refused (N1); each run gets its own hidden folder, is renamed before scoring, says where it is kept when scoring fails, and checks labels before spending (N2); /hunt with no hunter in its cost log and no drafts fails (M-a); installs come from scope.py before any spending (M-b); report totals add each case's mean (M-c); score checks a case's id is its folder (L-a); .gitignore ignores bench/results/.*.partial/ (L-c). Why: code review r2 FAIL, owner chose one more fix round. Effect: no AC changed.
+- 2026-12-01 bench/bench.py, tests/test_bench_review.py, bench/README.md What: review r3 (PASS) medium and low bugs fixed test first, no further round: block comments tracked on code with strings removed, and a docstring opens only on a line starting with quotes and text (C-2); the report total says when no case is ok on both sides (L-3); README explains the total's range (L-4). Why: round 3 listed them as bugs in code this change touched. Effect: closed by verify, no AC changed.
 
 ## Open questions
 -

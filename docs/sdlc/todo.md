@@ -53,6 +53,13 @@
   - single-branch clones (R3-L3's submodule half done in 2026-11-23-s-scope-submodules-in-paths);
   - `GIT_NO_LAZY_FETCH`'s floor is kept at 2.45.1 as a margin until 2.44.0 is confirmed (L-B);
   - test gaps: the filter and transport tests are skipped on Windows (L7); simplifications (L5); L-4, L-5, L-6 (`drafts.drafts_dir` reads the environment).
+- [ ] `bench/bench.py` review tickets from 2026-12-01-l-hunt-benchmark (2026-12-01):
+  - the comment check misses a line added inside a comment or docstring opened more than 3 lines above its hunk; checking each added line against the whole planted file in `prepare` (with `tokenize` for Python) would close it (r3 C-1);
+  - a `/hunt` whose hunters ran but whose session stopped on another question than the save one scores `ok` with 0 found (r3 L-2); two runs finishing in the same second race on the result folder name, and the error doesn't say where the run is (r3 L-1);
+  - `report` doesn't show `cannot_run`, only `result.json` does (r2 L-b); `_write_text` doesn't fsync the folder after the rename (r2 L-d); two rare root-cause spellings are still unread (r2 M5);
+  - `bug_hunter_commit` doesn't say when the tree was dirty, so two uncommitted before/after runs record the same sha (r1 L3); a background process holding claude's stdout makes a finished case wait for `--timeout` (r1 L7); no test for git never prompting (r1 M9);
+  - some bad drafts' output is real (godotenv 03, markdown2 04, json-server 05): a `REPRODUCES` there measures a verifier that doesn't check cited lines or Expected, which `/hunt` step 2 is meant to fix; revisit once step 2 lands (r1 L5).
+- [ ] `tests/test_live_proxy.py::test_budget_and_rate` is flaky under load: it joins its 6 threads with a timeout and doesn't check they finished before the 7th request that expects 429. Failed twice in full runs during 2026-12-01-l-hunt-benchmark, passes alone (2026-12-01)
 
 ## Upstream
 

@@ -25,7 +25,7 @@ WORK = Path.home() / ".bug-hunter-bench"
 
 NEAR = 5  # lines a cited range may miss a planted one by and still match it
 TIMEOUT = 3600
-GIT_TIMEOUT = 600
+GIT_TIMEOUT = 600  # also bounds scope.py, the other local step before any spending
 EST_USD = {"hunt": 4.0, "audit": 5.0, "bad-draft": 0.2}
 FIELDS = ("id", "tool", "stack", "repo", "commit", "paths", "max", "budget", "test", "planted")
 TEXT_FIELDS = ("tool", "stack", "repo", "test")
@@ -200,15 +200,21 @@ def _comment_problems(path: str, file_hunks: list[Hunk]) -> list[str]:
         for n, body, new in hunk:
             code = STRINGS.sub("", body).strip()
             if suffix == ".py":
-                quotes = body.count('"""') + body.count("'''")
-                hint = inside or bool(DOCSTRING.match(body.strip())) or (
-                    bool(body.strip()) and not code) or "#" in code
-                inside ^= quotes % 2 == 1
+                stripped = body.strip()
+                odd = (body.count('"""') + body.count("'''")) % 2 == 1
+                hint = inside or bool(DOCSTRING.match(stripped)) or (
+                    bool(stripped) and not code) or "#" in code
+                # Only a line that starts with the quotes and text opens a docstring: a closing
+                # `"""` at the top of a hunk, or `x = """`, would otherwise read as one.
+                if inside:
+                    inside = not odd
+                elif odd and DOCSTRING.match(stripped) and len(stripped) > 3:
+                    inside = True
             else:
                 hint = inside or any(marker in code for marker in markers) or (
                     block == ("/*", "*/") and code.startswith("*"))
                 if block:
-                    start, end = body.rfind(block[0]), body.rfind(block[1])
+                    start, end = code.rfind(block[0]), code.rfind(block[1])
                     inside = start > end if start != -1 else (inside and end == -1)
             if new and hint:
                 hits.append(f"plant.patch adds a comment: {path}:{n}")
@@ -991,12 +997,17 @@ def report(a: dict, b: dict | None = None) -> str:
     def total_change(key: str) -> str:
         return f"{sums[key][1][0] - sums[key][0][0]:+g}"
 
-    (_, l_low, l_high), (_, r_low, r_high) = sums["found"]
-    noise = "within noise" if r_low <= l_high and l_low <= r_high else ""
-    lines.append(f"| total | {total_cell('found', 0)} | {total_cell('found', 1)} | "
-                 f"{total_change('found')} | {noise} | "
-                 f"{total_cell('wrong', 0)} → {total_cell('wrong', 1)} {total_change('wrong')} | "
-                 f"{total_cell('usd', 0)} → {total_cell('usd', 1)} {total_change('usd')} |")
+    compared = set(a["cases"]) | set(b["cases"])
+    if compared and set(left_out) == compared:
+        lines.append("| total | no case is ok on both sides | | | | | |")
+    else:
+        (_, l_low, l_high), (_, r_low, r_high) = sums["found"]
+        noise = "within noise" if r_low <= l_high and l_low <= r_high else ""
+        lines.append(
+            f"| total | {total_cell('found', 0)} | {total_cell('found', 1)} | "
+            f"{total_change('found')} | {noise} | "
+            f"{total_cell('wrong', 0)} → {total_cell('wrong', 1)} {total_change('wrong')} | "
+            f"{total_cell('usd', 0)} → {total_cell('usd', 1)} {total_change('usd')} |")
     if left_out:
         lines.append(f"\nleft out of the total (failed or missing on one side): "
                      f"{', '.join(left_out)}")

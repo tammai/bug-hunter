@@ -29,7 +29,7 @@ A case whose `claude` call fails or times out (`--timeout`, one hour by default)
 | verifier false passes | bad drafts (`bad-drafts/`) the repro-verifier said `REPRODUCES`. `result.json` also counts `cannot_run`: drafts the verifier couldn't run at all |
 | cost per real bug | USD / (found + drafts labelled `real` + planted bugs of the other kind it found) |
 
-Model runs vary. With `--runs 2` or more, `report` shows each value's range, and a comparison says "within noise" when the two sides' ranges of found bugs overlap. It says "not comparable" when the model, the `claude` version or the case set differ.
+Model runs vary. With `--runs 2` or more, `report` shows each value's range, and a comparison says "within noise" when the two sides' ranges of found bugs overlap. It says "not comparable" when the model, the `claude` version or the case set differ. The total adds each case's mean, over the cases that are ok on both sides; its range runs from the sum of the cases' lowest runs to the sum of their highest, so it is wider than any one case's.
 
 ## Label what it found
 

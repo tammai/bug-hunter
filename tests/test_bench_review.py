@@ -398,6 +398,43 @@ def test_check_refuses_lines_added_inside_comments(tmp_path):
     assert " code-ok:" not in checked.stderr
 
 
+GLOB_JS = 'const files = "src/**/*.js";\nfunction f(a) {\n  return a;\n}\n'
+DOC_PY = ('def g(a):\n    """Return a.\n\n    Plainly.\n    """\n    b = a\n    c = b\n    d = c\n'
+          '    return d\n\n\nQUERY = """\nSELECT *\nFROM t\n"""\n')
+
+
+def test_check_accepts_code_near_strings_and_docstrings(tmp_path):
+    repo, _ = make_upstream(tmp_path)
+    sha = commit_files(repo, {"calc/glob.js": GLOB_JS, "calc/doc.py": DOC_PY})
+    cases = tmp_path / "cases"
+    plants = {
+        "glob-string": ("calc/glob.js",
+                        GLOB_JS.replace("  return a;\n", "  const b = a;\n  return b + 1;\n"),
+                        3),
+        "after-docstring": ("calc/doc.py", DOC_PY.replace("    d = c\n", "    d = c + 1\n"), 8),
+        "in-sql-string": ("calc/doc.py", DOC_PY.replace("FROM t\n", "FROM t WHERE 1\n"), 14),
+    }
+    for case_id, (path, text, line) in plants.items():
+        make_case(cases, case_id, repo, sha, patch_of(repo, {path: text}),
+                  [{**P1, "file": path, "lines": [line, line]}])
+
+    checked = bench("check", "--cases", cases)
+    assert checked.returncode == 0, checked.stderr
+
+
+def test_report_total_says_when_no_case_compares(tmp_path):
+    before = result_file(tmp_path / "a.json", "opus", {"x": [3]})
+    after = result_file(tmp_path / "b.json", "opus", {"x": [3]})
+    data = json.loads(after.read_text(encoding="utf-8"))
+    data["cases"]["x"]["runs"][0].update({"status": "failed", "reason": "boom"})
+    after.write_text(json.dumps(data), encoding="utf-8")
+
+    report = bench("report", before, after)
+    total = next(line for line in report.stdout.splitlines()
+                 if line.lstrip("| ").lower().startswith("total"))
+    assert "within noise" not in total and "no case" in total
+
+
 def hunt_case(tmp_path, paths=None):
     repo, sha = make_upstream(tmp_path)
     case = make_case(tmp_path / "cases", "calc-hunt", repo, sha,
