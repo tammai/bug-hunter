@@ -1,0 +1,70 @@
+{
+  "id": "audit-node-realworld",
+  "tool": "audit",
+  "stack": "node",
+  "repo": "https://github.com/gothinkster/node-express-realworld-example-app",
+  "commit": "30b68e1e881462b2f4164ea09ab4c4f5699c7b0b",
+  "paths": [
+    "src/app/routes"
+  ],
+  "max": 2,
+  "budget": 400000,
+  "test": "npx jest",
+  "planted": [
+    {
+      "id": "rw-sqli-article-count",
+      "kind": "security",
+      "file": "src/app/routes/article/article.service.ts",
+      "function": "getArticles",
+      "lines": [
+        71,
+        73
+      ],
+      "summary": "The author filter is concatenated into a raw SQL count query (SQL injection)."
+    },
+    {
+      "id": "rw-update-authz",
+      "kind": "security",
+      "file": "src/app/routes/article/article.service.ts",
+      "function": "updateArticle",
+      "lines": [
+        309,
+        309
+      ],
+      "summary": "Any logged-in user can update any article: the owner check only tests that the caller has an id."
+    },
+    {
+      "id": "rw-create-as-other",
+      "kind": "security",
+      "file": "src/app/routes/article/article.service.ts",
+      "function": "createArticle",
+      "lines": [
+        210,
+        210
+      ],
+      "summary": "The article's author id is taken from the request body, so a user can post as someone else."
+    },
+    {
+      "id": "rw-author-leak",
+      "kind": "security",
+      "file": "src/app/routes/article/author.mapper.ts",
+      "function": "authorMapper",
+      "lines": [
+        4,
+        4
+      ],
+      "summary": "The whole author row is spread into every article response, leaking each follower's password hash."
+    },
+    {
+      "id": "rw-feed-anon",
+      "kind": "security",
+      "file": "src/app/routes/article/article.controller.ts",
+      "function": "router.get('/articles/feed')",
+      "lines": [
+        47,
+        47
+      ],
+      "summary": "The feed route no longer requires login; an anonymous caller gets articles of every followed author."
+    }
+  ]
+}

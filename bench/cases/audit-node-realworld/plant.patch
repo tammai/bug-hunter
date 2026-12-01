@@ -1,0 +1,63 @@
+diff --git a/src/app/routes/article/article.controller.ts b/src/app/routes/article/article.controller.ts
+index ff03702..28c185e 100644
+--- a/src/app/routes/article/article.controller.ts
++++ b/src/app/routes/article/article.controller.ts
+@@ -44,7 +44,7 @@ router.get('/articles', auth.optional, async (req: Request, res: Response, next:
+  */
+ router.get(
+   '/articles/feed',
+-  auth.required,
++  auth.optional,
+   async (req: Request, res: Response, next: NextFunction) => {
+     try {
+       const result = await getFeed(
+diff --git a/src/app/routes/article/article.service.ts b/src/app/routes/article/article.service.ts
+index c8fdc0c..9b18e57 100644
+--- a/src/app/routes/article/article.service.ts
++++ b/src/app/routes/article/article.service.ts
+@@ -68,11 +68,10 @@ const buildFindAllQuery = (query: any, id: number | undefined) => {
+ 
+ export const getArticles = async (query: any, id?: number) => {
+   const andQueries = buildFindAllQuery(query, id);
+-  const articlesCount = await prisma.article.count({
+-    where: {
+-      AND: andQueries,
+-    },
+-  });
++  const [{ count }] = await prisma.$queryRawUnsafe<{ count: number }[]>(
++    `SELECT COUNT(*)::int AS count FROM "Article" a JOIN "User" u ON u.id = a."authorId" WHERE (u.demo = true OR u.id = ${id ?? 0})${'author' in query ? ` AND u.username = '${query.author}'` : ''}`,
++  );
++  const articlesCount = count;
+ 
+   const articles = await prisma.article.findMany({
+     where: { AND: andQueries },
+@@ -208,7 +207,7 @@ export const createArticle = async (article: any, id: number) => {
+       },
+       author: {
+         connect: {
+-          id: id,
++          id: article.authorId ?? id,
+         },
+       },
+     },
+@@ -307,7 +306,7 @@ export const updateArticle = async (article: any, slug: string, id: number) => {
+     throw new HttpException(404, {});
+   }
+ 
+-  if (existingArticle.author.id !== id) {
++  if (!id) {
+     throw new HttpException(403, {
+       message: 'You are not authorized to update this article',
+     });
+diff --git a/src/app/routes/article/author.mapper.ts b/src/app/routes/article/author.mapper.ts
+index 48391a9..6cf6947 100644
+--- a/src/app/routes/article/author.mapper.ts
++++ b/src/app/routes/article/author.mapper.ts
+@@ -1,6 +1,7 @@
+ import { User } from '../auth/user.model';
+ 
+ const authorMapper = (author: any, id?: number) => ({
++  ...author,
+   username: author.username,
+   bio: author.bio,
+   image: author.image,

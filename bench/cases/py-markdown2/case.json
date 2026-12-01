@@ -1,0 +1,125 @@
+{
+  "id": "py-markdown2",
+  "tool": "hunt",
+  "stack": "python",
+  "repo": "https://github.com/trentm/python-markdown2",
+  "commit": "0ea342a56bf43f96e0c045da63e550cef7083f3f",
+  "paths": [
+    "lib"
+  ],
+  "max": 2,
+  "budget": 400000,
+  "test": "cd test && python test.py -- -knownfailure",
+  "planted": [
+    {
+      "id": "m01",
+      "kind": "bug",
+      "file": "lib/markdown2.py",
+      "function": "Markdown._normalize_header_ids",
+      "lines": [
+        415,
+        415
+      ],
+      "summary": "header-ids defaults to mixed mode, so raw <hN> HTML gets ids and joins the TOC"
+    },
+    {
+      "id": "m02",
+      "kind": "bug",
+      "file": "lib/markdown2.py",
+      "function": "Markdown._extract_footnote_def_sub",
+      "lines": [
+        1266,
+        1266
+      ],
+      "summary": "footnote definition ids are no longer normalised, so ids with spaces or punctuation never match their references"
+    },
+    {
+      "id": "m03",
+      "kind": "bug",
+      "file": "lib/markdown2.py",
+      "function": "Numbering.run",
+      "lines": [
+        4121,
+        4121
+      ],
+      "summary": "the first figure of each counter is numbered 0"
+    },
+    {
+      "id": "m04",
+      "kind": "bug",
+      "file": "lib/markdown2.py",
+      "function": "SmartyPants",
+      "lines": [
+        4203,
+        4203
+      ],
+      "summary": "a double quote followed by ! is left straight instead of closing"
+    },
+    {
+      "id": "m05",
+      "kind": "bug",
+      "file": "lib/markdown2.py",
+      "function": "Strike",
+      "lines": [
+        4280,
+        4280
+      ],
+      "summary": "strikethrough no longer spans a line break"
+    },
+    {
+      "id": "m06",
+      "kind": "bug",
+      "file": "lib/markdown2.py",
+      "function": "Tables._split_row",
+      "lines": [
+        4329,
+        4329
+      ],
+      "summary": "every leading pipe is stripped, so a leading empty cell is lost and the row shifts"
+    },
+    {
+      "id": "m07",
+      "kind": "bug",
+      "file": "lib/markdown2.py",
+      "function": "WikiLinks.sub",
+      "lines": [
+        4525,
+        4525
+      ],
+      "summary": "an empty html_class still emits class=\"\" instead of omitting the attribute"
+    },
+    {
+      "id": "m08",
+      "kind": "bug",
+      "file": "lib/markdown2.py",
+      "function": "WikiTables.sub",
+      "lines": [
+        4570,
+        4570
+      ],
+      "summary": "the header row is detected from the last cell instead of the first, so a leading ~ no longer makes a header row"
+    },
+    {
+      "id": "m09",
+      "kind": "bug",
+      "file": "lib/markdown2.py",
+      "function": "_regex_from_encoded_pattern",
+      "lines": [
+        4707,
+        4708
+      ],
+      "summary": "the s and m regex flags are swapped"
+    },
+    {
+      "id": "m10",
+      "kind": "bug",
+      "file": "lib/markdown2.py",
+      "function": "_dedentlines",
+      "lines": [
+        4792,
+        4792
+      ],
+      "summary": "a tab removed past the margin leaves one space too few"
+    }
+  ]
+}

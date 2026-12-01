@@ -1,0 +1,125 @@
+{
+  "id": "go-cast",
+  "tool": "hunt",
+  "stack": "go",
+  "repo": "https://github.com/spf13/cast",
+  "commit": "d8e892d16caba3fc13f781dcf4b3f4dd8976999c",
+  "paths": [
+    "."
+  ],
+  "max": 2,
+  "budget": 400000,
+  "test": "go test ./...",
+  "planted": [
+    {
+      "id": "b01",
+      "kind": "bug",
+      "file": "number.go",
+      "function": "toUnsignedNumber",
+      "lines": [
+        242,
+        242
+      ],
+      "summary": "a float32 zero is rejected as negative when casting to an unsigned type"
+    },
+    {
+      "id": "b02",
+      "kind": "bug",
+      "file": "basic.go",
+      "function": "ToStringE",
+      "lines": [
+        83,
+        83
+      ],
+      "summary": "a negative int8 is formatted as its unsigned byte value (-1 becomes 255)"
+    },
+    {
+      "id": "b03",
+      "kind": "bug",
+      "file": "number.go",
+      "function": "toNumberE",
+      "lines": [
+        176,
+        176
+      ],
+      "summary": "an error from a Float64() provider is swallowed and 0 is returned with no error"
+    },
+    {
+      "id": "b04",
+      "kind": "bug",
+      "file": "time.go",
+      "function": "ToTimeInDefaultLocationE",
+      "lines": [
+        53,
+        53
+      ],
+      "summary": "a uint32 timestamp above 2^31 is read as negative (via int32)"
+    },
+    {
+      "id": "b05",
+      "kind": "bug",
+      "file": "time.go",
+      "function": "ToDurationE",
+      "lines": [
+        71,
+        71
+      ],
+      "summary": "integer durations are cast through int32, so values past 2^31 ns wrap with no error"
+    },
+    {
+      "id": "b06",
+      "kind": "bug",
+      "file": "basic.go",
+      "function": "ToBoolE",
+      "lines": [
+        48,
+        48
+      ],
+      "summary": "a float64 below 1 (0.5) casts to false: it is truncated to int first"
+    },
+    {
+      "id": "b07",
+      "kind": "bug",
+      "file": "slice.go",
+      "function": "ToStringSliceE",
+      "lines": [
+        95,
+        95
+      ],
+      "summary": "a string is split on every single space, so repeated spaces make empty elements"
+    },
+    {
+      "id": "b08",
+      "kind": "bug",
+      "file": "map.go",
+      "function": "toStringMapIntE",
+      "lines": [
+        188,
+        188
+      ],
+      "summary": "an entry that cannot be cast is skipped silently instead of returning an error"
+    },
+    {
+      "id": "b09",
+      "kind": "bug",
+      "file": "internal/time.go",
+      "function": "ParseDateWith",
+      "lines": [
+        72,
+        72
+      ],
+      "summary": "fractional seconds are dropped from dates parsed with a no-timezone or named-zone layout"
+    },
+    {
+      "id": "b10",
+      "kind": "bug",
+      "file": "internal/time.go",
+      "function": "TimeFormats",
+      "lines": [
+        47,
+        47
+      ],
+      "summary": "the RubyDate layout is marked as having no timezone, so its numeric offset is replaced by the default location"
+    }
+  ]
+}

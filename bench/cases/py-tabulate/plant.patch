@@ -1,0 +1,97 @@
+diff --git a/tabulate/__init__.py b/tabulate/__init__.py
+index 12a2950..3a663f6 100644
+--- a/tabulate/__init__.py
++++ b/tabulate/__init__.py
+@@ -120,14 +120,14 @@ def _is_file(f):
+ 
+ 
+ def _is_separating_line_value(value):
+-    return type(value) is str and value.strip() == SEPARATING_LINE
++    return type(value) is str and value == SEPARATING_LINE
+ 
+ 
+ def _is_separating_line(row):
+     row_type = type(row)
+     return (row_type is list or row_type is str) and (
+         (len(row) >= 1 and _is_separating_line_value(row[0]))
+-        or (len(row) >= 2 and _is_separating_line_value(row[1]))
++        or (len(row) >= 3 and _is_separating_line_value(row[1]))
+     )
+ 
+ 
+@@ -1149,7 +1149,7 @@ def _choose_width_fn(has_invisible, enable_widechars, is_multiline):
+ 
+ def _align_column_choose_padfn(strings, alignment, has_invisible, preserve_whitespace):
+     if alignment == "right":
+-        if not preserve_whitespace:
++        if preserve_whitespace:
+             strings = [s.strip() for s in strings]
+         padfn = _padleft
+     elif alignment == "center":
+@@ -1574,7 +1574,7 @@ def _normalize_tabular_data(tabular_data, headers, showindex="default"):
+             headers = list(map(str, range(len(rows[0]))))
+ 
+     # take headers from the first row if necessary
+-    if headers == "firstrow" and len(rows) > 0:
++    if headers == "firstrow" and len(rows) > 1:
+         if index is not None:
+             headers = [index[0]] + list(rows[0])
+             index = index[1:]
+@@ -1658,7 +1658,7 @@ def _wrap_text_to_colwidths(
+                 wrapped = [
+                     "\n".join(wrapper.wrap(line))
+                     for line in casted_cell.splitlines()
+-                    if line.strip() != ""
++                    if line != ""
+                 ]
+                 new_row.append("\n".join(wrapped))
+             else:
+@@ -1668,7 +1668,7 @@ def _wrap_text_to_colwidths(
+     return result
+ 
+ 
+-def _to_str(s, encoding="utf8", errors="ignore"):
++def _to_str(s, encoding="utf8", errors="strict"):
+     """
+     A type safe wrapper for converting a bytestring to str. This is essentially just
+     a wrapper around .decode() intended for use with things like map(), but with some
+@@ -2345,7 +2345,7 @@ def tabulate(
+     else:  # if floatfmt is list, tuple etc we have one per column
+         float_formats = list(floatfmt)
+         if len(float_formats) < len(cols):
+-            float_formats.extend((len(cols) - len(float_formats)) * [_DEFAULT_FLOATFMT])
++            float_formats.extend((len(cols) - len(float_formats)) * [""])
+     if isinstance(intfmt, str):  # old version
+         int_formats = len(cols) * [intfmt]  # just duplicate the string to use in each column
+     else:  # if intfmt is list, tuple etc we have one per column
+diff --git a/tabulate/cli.py b/tabulate/cli.py
+index cfae6fe..945bb21 100644
+--- a/tabulate/cli.py
++++ b/tabulate/cli.py
+@@ -162,7 +162,7 @@ def _main():
+         sys.exit(3)
+     # format all input files
+     files = [sys.stdin] if not args else args
+-    with sys.stdout if outfile == "-" else open(outfile, "w") as out:
++    with sys.stdout if outfile == "-" else open(outfile, "a") as out:
+         for f in files:
+             if f == "-":
+                 f = sys.stdin
+@@ -180,7 +180,7 @@ def _main():
+ 
+ def _read_rsv_file(fobject, sep):
+     rows = fobject.readlines()
+-    table = [re.split(sep, r.rstrip()) for r in rows if r.strip()]
++    table = [re.split(sep, r.rstrip()) for r in rows]
+     return table
+ 
+ 
+@@ -204,7 +204,7 @@ def _open_and_pprint_file(reader, f, *args, **kwargs):
+     if _is_file(f):
+         _pprint_file(reader, f, *args, **kwargs)
+     else:
+-        with open(f) as fobj:
++        with open(f, encoding="ascii", errors="replace") as fobj:
+             _pprint_file(reader, fobj, *args, **kwargs)
+ 
+ 

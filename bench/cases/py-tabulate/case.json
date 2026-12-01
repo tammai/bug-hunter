@@ -1,0 +1,125 @@
+{
+  "id": "py-tabulate",
+  "tool": "hunt",
+  "stack": "python",
+  "repo": "https://github.com/astanin/python-tabulate",
+  "commit": "268615a5c27dc40e5c22454c07b44d5c50410da0",
+  "paths": [
+    "tabulate"
+  ],
+  "max": 2,
+  "budget": 400000,
+  "test": "python -m pytest",
+  "planted": [
+    {
+      "id": "t01",
+      "kind": "bug",
+      "file": "tabulate/__init__.py",
+      "function": "_is_separating_line_value",
+      "lines": [
+        123,
+        123
+      ],
+      "summary": "a separating-line marker with surrounding whitespace is no longer recognised"
+    },
+    {
+      "id": "t02",
+      "kind": "bug",
+      "file": "tabulate/__init__.py",
+      "function": "_is_separating_line",
+      "lines": [
+        130,
+        130
+      ],
+      "summary": "a separating line in the second column is only recognised when the row has three or more cells"
+    },
+    {
+      "id": "t03",
+      "kind": "bug",
+      "file": "tabulate/__init__.py",
+      "function": "_align_column_choose_padfn",
+      "lines": [
+        1152,
+        1152
+      ],
+      "summary": "right-aligned columns strip whitespace only when preserve_whitespace is set, the reverse of the intent"
+    },
+    {
+      "id": "t04",
+      "kind": "bug",
+      "file": "tabulate/__init__.py",
+      "function": "_normalize_tabular_data",
+      "lines": [
+        1577,
+        1577
+      ],
+      "summary": "headers=\"firstrow\" on a one-row table leaves it without headers"
+    },
+    {
+      "id": "t05",
+      "kind": "bug",
+      "file": "tabulate/__init__.py",
+      "function": "_wrap_text_to_colwidths",
+      "lines": [
+        1661,
+        1661
+      ],
+      "summary": "whitespace-only lines in a wrapped cell are kept as blank lines"
+    },
+    {
+      "id": "t06",
+      "kind": "bug",
+      "file": "tabulate/__init__.py",
+      "function": "_to_str",
+      "lines": [
+        1671,
+        1671
+      ],
+      "summary": "a bytes cell that isn't valid UTF-8 raises instead of being decoded with errors ignored"
+    },
+    {
+      "id": "t07",
+      "kind": "bug",
+      "file": "tabulate/__init__.py",
+      "function": "tabulate",
+      "lines": [
+        2348,
+        2348
+      ],
+      "summary": "columns beyond a short floatfmt list use an empty format instead of the default g"
+    },
+    {
+      "id": "t08",
+      "kind": "bug",
+      "file": "tabulate/cli.py",
+      "function": "_main",
+      "lines": [
+        165,
+        165
+      ],
+      "summary": "--output opens the file in append mode, so a rerun adds to the old table"
+    },
+    {
+      "id": "t09",
+      "kind": "bug",
+      "file": "tabulate/cli.py",
+      "function": "_read_rsv_file",
+      "lines": [
+        183,
+        183
+      ],
+      "summary": "blank input lines become one-cell rows"
+    },
+    {
+      "id": "t10",
+      "kind": "bug",
+      "file": "tabulate/cli.py",
+      "function": "_open_and_pprint_file",
+      "lines": [
+        207,
+        207
+      ],
+      "summary": "input files are read as ASCII with replacement, so non-ASCII text becomes replacement characters"
+    }
+  ]
+}

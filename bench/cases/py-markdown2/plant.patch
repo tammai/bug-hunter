@@ -1,0 +1,96 @@
+diff --git a/lib/markdown2.py b/lib/markdown2.py
+index 9be0a26..b009db3 100755
+--- a/lib/markdown2.py
++++ b/lib/markdown2.py
+@@ -412,7 +412,7 @@ class Markdown:
+         if 'header-ids' in self.extras:
+             if not isinstance(self.extras['header-ids'], dict):
+                 self.extras['header-ids'] = {
+-                    'mixed': False,
++                    'mixed': True,
+                     'prefix': self.extras['header-ids'],
+                     'reset-count': True
+                 }
+@@ -1263,7 +1263,7 @@ class Markdown:
+     def _extract_footnote_def_sub(self, match: re.Match[str]) -> str:
+         id, text = match.groups()
+         text = _dedent(text, skip_first_line=not text.startswith('\n')).strip()
+-        normed_id = re.sub(r'\W', '-', id)
++        normed_id = id
+         # Ensure footnote text ends with a couple newlines (for some
+         # block gamut matches).
+         self.footnotes[normed_id] = text + "\n\n"
+@@ -4118,7 +4118,7 @@ class Numbering(Extra):
+             text_before = match.group(2).strip()
+             ref_id = match.group(3)
+             text_after = match.group(4)
+-            number = counters.get(counter, 1)
++            number = counters.get(counter, 0)
+             references[ref_id] = (number, counter)
+             replacements.append((match.start(0),
+                                  definition_html.format(counter,
+@@ -4200,7 +4200,7 @@ class SmartyPants(Extra):
+     _opening_single_quote_re = re.compile(r"(?<!\S)'(?=\S)")
+     _opening_double_quote_re = re.compile(r'(?<!\S)"(?=\S)')
+     _closing_single_quote_re = re.compile(r"(?<=\S)'")
+-    _closing_double_quote_re = re.compile(r'(?<=\S)"(?=(\s|,|;|\.|\?|!|$))')
++    _closing_double_quote_re = re.compile(r'(?<=\S)"(?=(\s|,|;|\.|\?|$))')
+     # "smarty-pants" extra: Very liberal in interpreting a single prime as an
+     # apostrophe; e.g. ignores the fact that "round", "bout", "twer", and
+     # "twixt" can be written without an initial apostrophe. This is fine because
+@@ -4277,7 +4277,7 @@ class Strike(Extra):
+     name = 'strike'
+     order = (Stage.ITALIC_AND_BOLD,), ()
+ 
+-    _strike_re = re.compile(r"~~(?=\S)(.+?)(?<=\S)~~", re.S)
++    _strike_re = re.compile(r"~~(?=\S)(.+?)(?<=\S)~~")
+ 
+     def run(self, text: str):
+         return self._strike_re.sub(r"<s>\1</s>", text)
+@@ -4326,7 +4326,7 @@ class Tables(Extra):
+ 
+     @staticmethod
+     def _split_row(row: str) -> list[str]:
+-        row = row.strip().removeprefix('|')
++        row = row.strip().lstrip('|')
+         # An escaped final pipe belongs to the last cell, not the table border.
+         if not row.endswith(r'\|'):
+             row = row.removesuffix('|')
+@@ -4522,7 +4522,7 @@ class WikiLinks(Extra):
+             return match.group(0)
+         url = self.build_url(label).replace('"', '&quot;')
+         html_class = self.options.get('html_class', 'wikilink')
+-        class_str = ' class="%s"' % html_class if html_class else ''
++        class_str = ' class="%s"' % html_class if html_class is not None else ''
+         link = '<a href="%s"%s>%s</a>' % (url, class_str, label)
+         # Hash the finished anchor so later stages (emphasis, escaping, ...)
+         # don't mangle labels or URLs that contain "_" and friends.
+@@ -4567,7 +4567,7 @@ class WikiTables(Extra):
+ 
+         add_hline('<table%s>' % self.md._html_class_str_from_tag('table'))
+         # Check if first cell of first row is a header cell. If so, assume the whole row is a header row.
+-        if rows and rows[0] and re.match(r"^\s*~", rows[0][0]):
++        if rows and rows[0] and re.match(r"^\s*~", rows[0][-1]):
+             add_hline('<thead%s>' % self.md._html_class_str_from_tag('thead'), 1)
+             add_hline('<tr>', 2)
+             for cell in rows[0]:
+@@ -4704,8 +4704,8 @@ def _regex_from_encoded_pattern(s: str) -> re.Pattern[str]:
+         flag_from_char = {
+             "i": re.IGNORECASE,
+             "l": re.LOCALE,
+-            "s": re.DOTALL,
+-            "m": re.MULTILINE,
++            "s": re.MULTILINE,
++            "m": re.DOTALL,
+             "u": re.UNICODE,
+         }
+         flags = 0
+@@ -4789,7 +4789,7 @@ def _dedentlines(lines: list[str], tabsize: int = 8, skip_first_line: bool = Fal
+                     lines[i] = lines[i][j+1:]
+                     break
+                 elif removed > margin:
+-                    lines[i] = ' '*(removed-margin) + lines[i][j+1:]
++                    lines[i] = ' '*(removed-margin-1) + lines[i][j+1:]
+                     break
+             else:
+                 if removed:

@@ -1,0 +1,125 @@
+{
+  "id": "go-godotenv",
+  "tool": "hunt",
+  "stack": "go",
+  "repo": "https://github.com/joho/godotenv",
+  "commit": "97a2850142438b3c357c1d3439e325181afdcc1d",
+  "paths": [
+    "."
+  ],
+  "max": 2,
+  "budget": 400000,
+  "test": "go test ./...",
+  "planted": [
+    {
+      "id": "b01",
+      "kind": "bug",
+      "file": "godotenv.go",
+      "function": "doubleQuoteEscape",
+      "lines": [
+        26,
+        26
+      ],
+      "summary": "Marshal and Write leave $ unescaped inside double quotes, so a value like $HOME is expanded when the file is read back"
+    },
+    {
+      "id": "b02",
+      "kind": "bug",
+      "file": "godotenv.go",
+      "function": "Overload",
+      "lines": [
+        78,
+        78
+      ],
+      "summary": "an error loading any file but the last is dropped when a later file loads"
+    },
+    {
+      "id": "b03",
+      "kind": "bug",
+      "file": "godotenv.go",
+      "function": "Read",
+      "lines": [
+        100,
+        102
+      ],
+      "summary": "with several files the first file's value wins instead of the last"
+    },
+    {
+      "id": "b04",
+      "kind": "bug",
+      "file": "godotenv.go",
+      "function": "Exec",
+      "lines": [
+        131,
+        131
+      ],
+      "summary": "the overload flag is inverted: false overloads and true does not"
+    },
+    {
+      "id": "b05",
+      "kind": "bug",
+      "file": "godotenv.go",
+      "function": "Write",
+      "lines": [
+        151,
+        151
+      ],
+      "summary": "Write does not truncate, so a shorter env leaves the tail of the old file"
+    },
+    {
+      "id": "b06",
+      "kind": "bug",
+      "file": "godotenv.go",
+      "function": "loadFile",
+      "lines": [
+        214,
+        214
+      ],
+      "summary": "existing variable names are upper-cased, so Load overwrites a lowercase variable when the file sets its upper-case twin"
+    },
+    {
+      "id": "b07",
+      "kind": "bug",
+      "file": "parser.go",
+      "function": "isSpace",
+      "lines": [
+        252,
+        252
+      ],
+      "summary": "vertical tab is no longer treated as a space, so it stays in unquoted values"
+    },
+    {
+      "id": "b08",
+      "kind": "bug",
+      "file": "parser.go",
+      "function": "isLineEnd",
+      "lines": [
+        259,
+        259
+      ],
+      "summary": "a lone carriage return no longer ends an unquoted value"
+    },
+    {
+      "id": "b09",
+      "kind": "bug",
+      "file": "parser.go",
+      "function": "expandVarRegex",
+      "lines": [
+        267,
+        267
+      ],
+      "summary": "digits are dropped from the variable-name pattern, so ${V2} expands as ${V} followed by 2"
+    },
+    {
+      "id": "b10",
+      "kind": "bug",
+      "file": "parser.go",
+      "function": "expandVariables",
+      "lines": [
+        281,
+        287
+      ],
+      "summary": "a variable set in the process environment wins over one defined earlier in the same file"
+    }
+  ]
+}

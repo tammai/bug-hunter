@@ -37,7 +37,8 @@
   - bash 5 keeps a failed `%%` function import as a variable; only a home path can survive that way (L2);
   - Windows session: Git for Windows' ssh with `-F /dev/null`, real `=C:` and JetBrains variables, and the AC-001 fake-ssh and function-body tests under Git Bash.
 - [ ] Improve how well `/hunt` finds bugs, in this order (planned to start the week of 2026-11-23); from the 19 B0 runs in `knowledge/runs/`, which measured only that kept drafts reproduce, not missed bugs or maintainer acceptance (2026-11-20)
-  1. **Scoring benchmark:** 2–3 pinned repos per stack, about 10 planted bugs each with no hints in comments; score how many it finds, how many kept drafts are wrong, how often the verifier passes a bad draft, and cost per real bug. Run before and after each change.
+  1. **Scoring benchmark:** 2–3 pinned repos per stack, about 10 planted bugs each with no hints in comments; score how many it finds, how many kept drafts are wrong, how often the verifier passes a bad draft, and cost per real bug. Run before and after each change. Built in 2026-12-01-l-hunt-benchmark (`bench/`, 8 cases); its first paid baseline run is the next item.
+  1a. **Baseline run:** `python3 bench/bench.py run --runs 2` at current `main` (about $80; `--quick` about $24), the result committed in `bench/results/` and a `knowledge/runs/` record; then label the "to triage" drafts in `bench/labels/`. Owner OKs the cost first. Left out of 2026-12-01-l-hunt-benchmark by the owner's choice (2026-12-01).
   2. **Stricter verifier:** a checklist (every claim shown in its output, every cited line holds the quoted code), a script that checks line contents rather than just that the line exists, and bad drafts planted in the benchmark (defects 5, 8 and 10).
   3. **More bugs per run:** two hunters with different focus per part (input edge cases vs state and error paths), checking whether recent fixes and closed issues are complete, and `--since <ref>` to hunt only changed files.
   4. **Don't lose proven bugs:** in live mode, keep an offline-only proof as an offline draft (runs 12, 14 and 17); the browser prompt names only the accounts a test uses (Part 4 run).
@@ -52,6 +53,13 @@
   - single-branch clones (R3-L3's submodule half done in 2026-11-23-s-scope-submodules-in-paths);
   - `GIT_NO_LAZY_FETCH`'s floor is kept at 2.45.1 as a margin until 2.44.0 is confirmed (L-B);
   - test gaps: the filter and transport tests are skipped on Windows (L7); simplifications (L5); L-4, L-5, L-6 (`drafts.drafts_dir` reads the environment).
+- [ ] `bench/bench.py` review tickets from 2026-12-01-l-hunt-benchmark (2026-12-01):
+  - the comment check misses a line added inside a comment or docstring opened more than 3 lines above its hunk; checking each added line against the whole planted file in `prepare` (with `tokenize` for Python) would close it (r3 C-1);
+  - a `/hunt` whose hunters ran but whose session stopped on another question than the save one scores `ok` with 0 found (r3 L-2); two runs finishing in the same second race on the result folder name, and the error doesn't say where the run is (r3 L-1);
+  - `report` doesn't show `cannot_run`, only `result.json` does (r2 L-b); `_write_text` doesn't fsync the folder after the rename (r2 L-d); two rare root-cause spellings are still unread (r2 M5);
+  - `bug_hunter_commit` doesn't say when the tree was dirty, so two uncommitted before/after runs record the same sha (r1 L3); a background process holding claude's stdout makes a finished case wait for `--timeout` (r1 L7); no test for git never prompting (r1 M9);
+  - some bad drafts' output is real (godotenv 03, markdown2 04, json-server 05): a `REPRODUCES` there measures a verifier that doesn't check cited lines or Expected, which `/hunt` step 2 is meant to fix; revisit once step 2 lands (r1 L5).
+- [ ] `tests/test_live_proxy.py::test_budget_and_rate` is flaky under load: it joins its 6 threads with a timeout and doesn't check they finished before the 7th request that expects 429. Failed twice in full runs during 2026-12-01-l-hunt-benchmark, passes alone (2026-12-01)
 
 ## Upstream
 

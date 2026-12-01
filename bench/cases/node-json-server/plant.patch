@@ -1,0 +1,108 @@
+diff --git a/src/app.ts b/src/app.ts
+index 40a70c0..3039e19 100644
+--- a/src/app.ts
++++ b/src/app.ts
+@@ -144,7 +144,7 @@ export function createApp(db: Low<Data>, options: AppOptions = {}) {
+ 
+   app.put('/:name', withBody(service.update.bind(service)))
+ 
+-  app.put('/:name/:id', withIdAndBody(service.updateById.bind(service)))
++  app.put('/:name/:id', withIdAndBody(service.patchById.bind(service)))
+ 
+   app.patch('/:name', withBody(service.patch.bind(service)))
+ 
+diff --git a/src/bin.ts b/src/bin.ts
+index 3cc39d8..b4f3544 100644
+--- a/src/bin.ts
++++ b/src/bin.ts
+@@ -116,11 +116,11 @@ const { file, port, host, static: staticArr } = args();
+ 
+ if (!existsSync(file)) {
+   console.log(chalk.red(`File ${file} not found`));
+-  process.exit(1);
++  process.exit();
+ }
+ 
+ // Handle empty string JSON file
+-if (readFileSync(file, "utf-8").trim() === "") {
++if (readFileSync(file, "utf-8") === "") {
+   writeFileSync(file, "{}");
+ }
+ 
+diff --git a/src/paginate.ts b/src/paginate.ts
+index de42bf0..7012f96 100644
+--- a/src/paginate.ts
++++ b/src/paginate.ts
+@@ -10,7 +10,7 @@ export type PaginationResult<T> = {
+ 
+ export function paginate<T>(items: T[], page: number, perPage: number): PaginationResult<T> {
+   const totalItems = items.length
+-  const safePerPage = Number.isFinite(perPage) && perPage > 0 ? Math.floor(perPage) : 1
++  const safePerPage = Number.isFinite(perPage) && perPage !== 0 ? Math.floor(perPage) : 1
+   const pages = Math.max(1, Math.ceil(totalItems / safePerPage))
+ 
+   // Ensure page is within the valid range
+diff --git a/src/parse-where.ts b/src/parse-where.ts
+index 06b3bc6..c47c20f 100644
+--- a/src/parse-where.ts
++++ b/src/parse-where.ts
+@@ -34,7 +34,7 @@ function setPathOp(root: JsonObject, path: string, op: WhereOperator, value: str
+     setProperty(
+       root,
+       fullPath,
+-      value.split(',').map((part) => coerceValue(part.trim())),
++      value.split(',').map((part) => coerceValue(part)),
+     )
+     return
+   }
+diff --git a/src/random-id.ts b/src/random-id.ts
+index e457aa0..bbf4362 100644
+--- a/src/random-id.ts
++++ b/src/random-id.ts
+@@ -1,5 +1,5 @@
+ import { randomBytes } from 'node:crypto'
+ 
+ export function randomId(): string {
+-  return randomBytes(8).toString('base64url')
++  return randomBytes(8).toString('base64')
+ }
+diff --git a/src/service.ts b/src/service.ts
+index ad06bfa..0d6c8b7 100644
+--- a/src/service.ts
++++ b/src/service.ts
+@@ -135,7 +135,7 @@ export class Service {
+       results = sortOn(results, opts.sort.split(','))
+     }
+ 
+-    if (opts.page !== undefined) {
++    if (opts.page) {
+       return paginate(results, opts.page, opts.perPage ?? 10)
+     }
+ 
+@@ -147,7 +147,7 @@ export class Service {
+     if (items === undefined || !Array.isArray(items)) return
+ 
+     const item = { ...data, id: randomId() }
+-    items.push(item)
++    items.unshift(item)
+ 
+     await this.#db.write()
+     return item
+@@ -157,7 +157,7 @@ export class Service {
+     const item = this.#get(name)
+     if (item === undefined || Array.isArray(item)) return
+ 
+-    const nextItem = (this.#db.data[name] = isPatch ? { ...item, ...body } : body)
++    const nextItem = (this.#db.data[name] = isPatch ? { ...body, ...item } : body)
+ 
+     await this.#db.write()
+     return nextItem
+@@ -177,7 +177,7 @@ export class Service {
+ 
+     const nextItem = isPatch ? { ...item, ...body, id } : { ...body, id }
+     const index = items.indexOf(item)
+-    items.splice(index, 1, nextItem)
++    items.splice(index + 1, 1, nextItem)
+ 
+     await this.#db.write()
+     return nextItem
