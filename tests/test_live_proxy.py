@@ -253,20 +253,32 @@ def test_budget_and_rate(make_repo, tmp_path):
     stub, stub_base, stub_log = start_stub(tmp_path, [{"path": "/x", "responses": [{}]}])
     proxy, base = start_proxy(repo, stub_base, env, tmp_path / "p.jsonl",
                               "--max-requests", "6", "--rate", "5")
-    statuses: list[int] = []
+    statuses: list[object] = []
+
+    def one() -> None:
+        try:
+            statuses.append(call(base + "/x")[0])
+        except Exception as exc:  # kept, so a failed call shows in the assert below
+            statuses.append(repr(exc))
+
     try:
-        threads = [threading.Thread(target=lambda: statuses.append(call(base + "/x")[0]))
-                   for _ in range(6)]
+        threads = [threading.Thread(target=one) for _ in range(6)]
+        started = time.monotonic()
         for thread in threads:
             thread.start()
         for thread in threads:
-            thread.join(timeout=15)
+            thread.join(timeout=30)
+        elapsed = time.monotonic() - started
+        # The 7th request expects the budget used up, so all 6 must have finished first.
+        assert not any(thread.is_alive() for thread in threads), statuses
         assert call(base + "/x")[0] == 429
     finally:
         stop(proxy, stub)
-    assert sorted(statuses) == [200] * 6
-    times = sorted(e["time"] for e in entries(stub_log))
-    assert len(times) == 6 and times[-1] - times[0] >= 0.9
+    assert statuses == [200] * 6
+    assert len(entries(stub_log)) == 6
+    # At 5 a second the 6th slot is 1 s after the first, and the first is taken after
+    # `started`. The stub's arrival times aren't used: a delayed first forward shrinks them.
+    assert elapsed >= 0.99
 
 
 def test_proxy_flags_are_checked(make_repo, tmp_path):

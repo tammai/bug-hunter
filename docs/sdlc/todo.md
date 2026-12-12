@@ -59,7 +59,7 @@
   - `report` doesn't show `cannot_run`, only `result.json` does (r2 L-b); `_write_text` doesn't fsync the folder after the rename (r2 L-d); two rare root-cause spellings are still unread (r2 M5);
   - `bug_hunter_commit` doesn't say when the tree was dirty, so two uncommitted before/after runs record the same sha (r1 L3); a background process holding claude's stdout makes a finished case wait for `--timeout` (r1 L7); no test for git never prompting (r1 M9);
   - some bad drafts' output is real (godotenv 03, markdown2 04, json-server 05): a `REPRODUCES` there measures a verifier that doesn't check cited lines or Expected, which `/hunt` step 2 is meant to fix; revisit once step 2 lands (r1 L5).
-- [ ] `tests/test_live_proxy.py::test_budget_and_rate` is flaky under load: it joins its 6 threads with a timeout and doesn't check they finished before the 7th request that expects 429. Failed twice in full runs during 2026-12-01-l-hunt-benchmark, passes alone (2026-12-01)
+- [x] `tests/test_live_proxy.py::test_budget_and_rate` is flaky under load: it joins its 6 threads with a timeout and doesn't check they finished before the 7th request that expects 429. Failed twice in full runs during 2026-12-01-l-hunt-benchmark, passes alone (2026-12-01). Done in fix-flaky-budget-rate-test (2026-12-12): checks the threads finished, keeps a failed call's error, and times the batch from the test instead of the stub's arrival gaps
 
 ## Upstream
 
