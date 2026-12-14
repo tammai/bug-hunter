@@ -155,3 +155,32 @@ def test_another_file_ending_in_domain_md_is_no_citation(text):
     from oracle import rule_citations
 
     assert rule_citations(text, ["Roles"]) == ([], 0), text
+
+
+@pytest.mark.parametrize("promisor", [
+    "https://127.0.0.1:9/acme/web.git?private_token=QSECRET",
+    "https://127.0.0.1:9/it's/web.git?private_token=QSECRET",  # a quote inside the URL
+    "https://127.0.0.1:9/acme/web.git?private_token=QSEC'RET",
+    "git://secret-host.invalid:9/web.git",  # git names the host bare, unquoted
+    "git://127.0.0.1:9/web.git",
+    "git://secret%2Dhost.invalid:9/web.git",  # git decodes the host before printing it
+])
+def test_a_git_error_never_quotes_the_promisor_remote(make_repo, tmp_path, promisor):
+    # A blobless clone fetches old blobs from its promisor remote; git hides that URL's user
+    # info in its error but keeps a query token and the host, and the error line is printed.
+    source = hunted_repo(make_repo)
+    commit(source, {"src/create.py": "a = 9\nb = 2\nc = 3\n"}, "Tweak")  # old blob: history only
+    clone = tmp_path / "blobless clöne"
+    subprocess.run(["git", "clone", "-q", "--filter=blob:none",
+                    "--upload-pack=git -c uploadpack.allowFilter=true upload-pack",
+                    source.as_uri(), str(clone)], check=True, capture_output=True)
+    missing = subprocess.run(["git", "-C", str(clone), "rev-list", "--objects", "--all",
+                              "--missing=print"], capture_output=True, text=True, check=True)
+    assert "\n?" in "\n" + missing.stdout, "the clone holds every blob; nothing to fetch"
+    git(clone, "remote", "set-url", "origin", promisor)
+    result, _ = scope(clone)
+    assert result.returncode == 1 and result.stderr.startswith("error: git log failed:"), \
+        result.stdout + result.stderr
+    for secret in ("QSEC", "RET", "secret-host", "127.0.0.1", "web.git"):
+        assert secret not in result.stderr, result.stderr
+    assert result.stderr.count("\n") == 1

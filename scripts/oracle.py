@@ -10,7 +10,7 @@ import sys
 from pathlib import Path, PurePosixPath
 
 import scope
-from drafts import fenced
+from drafts import REMOTE_CONFIG, _git_error, fenced
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "contracts" / "v1"))
 contracts = importlib.import_module("contracts")  # vendored: importable only after the insert
@@ -57,10 +57,14 @@ def _git(repo: str, *args: str, stdin: str | None = None) -> str:
         if args[0] == "log" and "does not have any commits yet" in result.stderr:
             return ""
         # Any other empty answer would read as "no history": refuse rather than rank on nothing.
-        lines = result.stderr.strip().splitlines()
-        why = next((line for line in lines if line.startswith(("fatal:", "error:"))),
-                   lines[0] if lines else "no message")
-        raise BadOracle(f"git {args[0]} failed: {why}")
+        try:
+            remotes = subprocess.run(
+                ["git", "-C", repo, "config", "--get-regexp", REMOTE_CONFIG],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", env=env,
+            ).stdout
+        except OSError:
+            remotes = ""  # quoted URLs and words with :// or @ are still masked
+        raise BadOracle(f"git {args[0]} failed: {_git_error(result.stderr, remotes)}")
     return result.stdout
 
 
