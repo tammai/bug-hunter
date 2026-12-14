@@ -391,6 +391,24 @@ def test_an_origin_with_userinfo_it_cant_delimit_is_refused(make_repo, fake_gh):
         rmtree(repo)
 
 
+def test_an_origin_that_could_leave_bug_hunter_on_windows_is_refused(make_repo, fake_gh):
+    # Windows reads `\` as a separator, `D:` as a drive, `\\srv` as a UNC share and trims the
+    # trailing dots and spaces of `.. ` and `...`: each would put the folder outside ~/.bug-hunter.
+    import drafts
+
+    env, _ = fake_gh
+    for origin in ("git@host:D:/x", "https://host/\\\\srv\\share/x", "https://host/a/..\\..\\x",
+                   "https://host/a/.. /x", "https://host/a/.../x", "https://host/a:b/x",
+                   "https://ho\\st/a/b"):
+        repo = make_repo({}, origin=origin)
+        try:
+            result = run_script("findings", "dir", repo, env=env)
+            assert result.returncode == 1 and result.stdout == "", origin
+            assert result.stderr.strip() == f"error: {drafts.NO_FOLDER}", origin
+        finally:
+            rmtree(repo)
+
+
 def test_a_repo_with_no_origin_and_an_at_in_its_name_keeps_its_folder(tmp_path, fake_gh):
     env, _ = fake_gh
     repo = tmp_path / "me@work"
