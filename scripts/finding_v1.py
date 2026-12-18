@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from drafts import cut_whole, expected_body, fenced, leaks, oracle_problems
+from drafts import cut_whole, fenced, heading, leaks, oracle_problems, sections
 from live_proxy import REFUSED_HEADER
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "contracts" / "v1"))
@@ -43,20 +43,12 @@ class BadDraft(ValueError):
 
 
 def _sections(text: str) -> dict[str, str]:
-    bodies: dict[str, list[str]] = {}
-    current = None
-    for line, in_fence in fenced(text.splitlines()):
-        if line.startswith("## ") and not in_fence:
-            current = line[3:].strip().rstrip(":").casefold()
-            bodies.setdefault(current, [])
-        elif current is not None:
-            bodies[current].append(line)
-    return {name: "\n".join(lines).strip() for name, lines in bodies.items()}
+    return {name: "\n".join(lines).strip() for name, lines in sections(text).items()}
 
 
 def _fenced_json(sections: dict[str, str], where: str):
     """The JSON in a section's one fenced block, or None when it holds none."""
-    inner = [line for line, in_fence in fenced(sections[where[3:].casefold()].splitlines())
+    inner = [line for line, in_fence in fenced(sections[heading(where)].splitlines())
              if in_fence]
     try:
         return json.loads("\n".join(inner[1:-1])) if len(inner) >= 2 else None
@@ -76,7 +68,7 @@ def is_playwright(repro) -> bool:
 
 def repro_steps(sections: dict[str, str]) -> list[dict] | dict:
     """The hunter's JSON repro: the source of the repro and of the draft's visible Steps."""
-    if WHERE[3:].casefold() not in sections:
+    if heading(WHERE) not in sections:
         raise BadDraft(f"missing {WHERE} (a fenced JSON list of steps)")
     steps = _fenced_json(sections, WHERE)
     if isinstance(steps, dict):
@@ -144,7 +136,7 @@ def _check_ok(check) -> bool:
 def observed(sections: dict[str, str], reference_optional: bool = False) -> dict:
     """The hunter's captured results against the rebuild and the reference."""
     # A browser repro is also hunted without a reference: then only the rebuild ran.
-    if OBSERVED[3:].casefold() not in sections:
+    if heading(OBSERVED) not in sections:
         raise BadDraft(f"missing {OBSERVED} (the replay results against both targets)")
     found = _fenced_json(sections, OBSERVED)
     allowed = ({"rebuild"}, set(SIDES)) if reference_optional else (set(SIDES),)
@@ -206,16 +198,24 @@ def _fenced_block(body: list[str]) -> list[str]:
 
 def _headings(lines: list[str]) -> dict[int, str]:
     """Each `## ` heading outside a fence: its line number and folded name."""
-    return {i: line[3:].strip().rstrip(":").casefold()
+    return {i: heading(line)
             for i, (line, in_fence) in enumerate(fenced(lines))
             if line.startswith("## ") and not in_fence}
 
 
-def _replace_section(text: str, heading: str, body: list[str]) -> str:
+def _first(names: dict[int, str], wanted: str) -> int:
+    """The line of the first heading named like `wanted`; a draft without it is a BadDraft."""
+    found = next((i for i, name in names.items() if name == heading(wanted)), None)
+    if found is None:
+        raise BadDraft(f"missing {wanted}")
+    return found
+
+
+def _replace_section(text: str, section: str, body: list[str]) -> str:
     """The text with one section's body replaced; the section must exist."""
     lines = text.split("\n")
     names = _headings(lines)
-    start = next(i for i, name in names.items() if name == heading[3:].casefold())
+    start = _first(names, section)
     end = next((i for i in names if i > start), len(lines))
     return "\n".join(lines[:start + 1] + body + lines[end:])
 
@@ -236,12 +236,12 @@ def render(text: str, results: dict | None = None) -> str:
     lines = text.split("\n")
     names = _headings(lines)
     headings = list(names)
-    steps_at = [i for i in headings if names[i] == STEPS_HEADING[3:].casefold()]
+    steps_at = [i for i in headings if names[i] == heading(STEPS_HEADING)]
     if len(steps_at) > 1:
         raise BadDraft(f"more than one {STEPS_HEADING}; the Repro section is the only repro")
     start = steps_at[0] if steps_at else None
     if start is None:
-        start = end = next(i for i in headings if names[i] == WHERE[3:].casefold())
+        start = end = _first(names, WHERE)
     else:
         end = next((i for i in headings if i > start), len(lines))
     return "\n".join(lines[:start] + block + lines[end:])
@@ -293,17 +293,14 @@ def finding(text: str) -> dict:
 
 def classify_by_oracle(record: dict, text: str, spec: Path) -> dict:
     """Set class, criterion, rule and route from what Expected cites (spec §B1, without B2)."""
-    from oracle import CRITERION, BadOracle, domain_headings, is_spec_gap, rule_citations
+    from oracle import BadOracle, is_spec_gap
 
     try:
-        problems = oracle_problems(text, spec)
+        problems, ids, rules = oracle_problems(text, spec)
     except BadOracle as exc:
         raise BadDraft(str(exc)) from None
     if problems:
         raise BadDraft(problems[0])
-    expected = expected_body(text)
-    ids = CRITERION.findall(expected)
-    rules = rule_citations(expected, domain_headings(spec))[0]
     # A citation outweighs the mark: the spec does cover the behaviour.
     if is_spec_gap(text) and not ids and not rules:
         return {**record, "class": "spec-gap", "route": "rspec"}
