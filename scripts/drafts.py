@@ -26,8 +26,8 @@ SCP_ORIGIN = re.compile(r"^(?:[^@/]*@)?([^/:]+):(?!/)(.+)$")
 
 
 # Never the URL itself: it can carry a user name and token.
-NO_FOLDER = ("origin URL can't name a drafts folder: a path part is empty, '.' or '..', or "
-             "it holds an @ that can't be placed")
+NO_FOLDER = ("origin URL can't name a drafts folder: a path part is empty or only dots and "
+             "spaces, holds '\\' or ':', or it holds an @ that can't be placed")
 
 
 def _origin_parts(url: str) -> list[str] | None:
@@ -45,7 +45,12 @@ def _origin_parts(url: str) -> list[str] | None:
         # paths `?` and `#` are ordinary file-name characters.
         path = re.split(r"[?#]", path, maxsplit=1)[0]
     path = path.rstrip("/").removesuffix(".git")
-    return [match[1], *path.split("/")]
+    parts = [match[1], *path.split("/")]
+    # Windows reads `\` as a separator, `D:` as a drive or stream, and trims trailing dots and
+    # spaces (`.. ` is `..`): refused everywhere, so an origin names one folder on every OS.
+    if any("\\" in part or ":" in part or not part.strip(". ") for part in parts):
+        raise ValueError(NO_FOLDER)
+    return parts
 
 
 def drafts_dir(repo: str) -> Path:
@@ -59,7 +64,7 @@ def drafts_dir(repo: str) -> Path:
     if parts is None:
         parts = ["local", Path(repo).resolve().name]
     # One folder level per URL part, so acme-web/api and acme/web-api never share a folder;
-    # a "." or ".." part would climb out of ~/.bug-hunter.
+    # a repo named "." or ".." would climb out of ~/.bug-hunter (origin parts are checked above).
     if any(part in ("", ".", "..") for part in parts):
         raise ValueError(NO_FOLDER)
     return Path.home().joinpath(".bug-hunter", *parts, "drafts")
