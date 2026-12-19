@@ -128,6 +128,11 @@
       "class": "seeded",
       "sha256": "169031b3eb5f95bf56a87b64fc9a3c7e635962e5ab2b3197d923fbf7a0d5dbec",
       "template": "templates/project/lint/ruff.sdlc.toml"
+    },
+    ".github/workflows/sdlc-verify.yml": {
+      "class": "seeded",
+      "sha256": "2d2db8be611552a2a7265128fc94e9ccc99c09e9cfa9e66f7d7a5fbca3371b48",
+      "template": "builtin:ci"
     }
   },
   "merged": {
