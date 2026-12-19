@@ -18,12 +18,15 @@
   - logins missed: a boolean attribute (`required`) between name and value, an HTML tag after "is:", `is:\n1. member` (SR2-5); a JSON-escaped empty pair is crossed (C2-2);
   - the masker misses short loopback forms after double-encoded or `\U` escapes (SR2-6; needs decoding in the masker); octal loopback `0177.0.0.1` (SR1-9); `\v`, `\f` in the userinfo look (SR1-8);
   - `secrets_scan._text` reads through a linked folder (SR1-7, unconfirmed); a HEAD reply's raw `Content-Length` (SR1-10); `127.0.0.2` targets get no loopback alias in `LOCAL_HOSTS` (C7, unconfirmed); a drive-relative Windows spec path (C9, unconfirmed).
-- [ ] Left from the Part 3/5 tickets and their review, in docs/sdlc/changes/2026-11-22-m-replay-departure-tickets.md's Review: 2026-11-22-m-replay-departure-tickets (2026-11-22)
+- [x] Left from the Part 3/5 tickets and their review, in docs/sdlc/changes/2026-11-22-m-replay-departure-tickets.md's Review: 2026-11-22-m-replay-departure-tickets (2026-11-22); S2-6, CR-12, R2-13, L3-1, S2-4, L3-2 and S2-5 done in 2026-12-19-l-q3-replay-departure-leftovers (2026-12-19)
   - the hunter writes its draft through a quoted heredoc (S2-6); needs a `drafts.py` check or a Write tool for the hunter;
   - dedupe the target-independent draft checks in `drafts.leaks` (CR-12);
   - render runs twice in reference mode (part 3 R2-13);
   - `_leaves_base`: a `%` produced by NFKC, division and fraction slashes, and other non-standard decoder spellings (L3-1, S2-4); rare legitimate paths now refused (`/a/.../b`, `/x/.;v=1`, `%25u` data), with no reason in the refusal (L3-2, S2-5, L1);
   - (L3-3 done in 2026-11-23-s-drafts-origin-error; R2-6 done in 2026-11-23-s-oracle-deep-json) from that review: (S1 done in 2026-11-23-s-drafts-origin-userinfo; L1, a `\` or drive letter in a drafts folder part escaping `~/.bug-hunter` on Windows, done in 2026-12-14-s-windows-drafts-escape); (S2, git stderr in `throwaway.py` and `oracle.py` errors quoting a remote, done in 2026-12-14-s-git-stderr-remote);
+- [ ] Review tickets from 2026-12-19-l-q3-replay-departure-leftovers (2026-12-19):
+  - the `BH_DRAFT_END` check runs after the hunter's heredoc already ran, so it drops a cut draft but can't undo its commands; a random delimiter per run, or a `replay` that reads the draft from stdin (security M-2, code M5);
+  - long non-ASCII paths behind a `%25` layer may take extra decode rounds through `_leaves_base`'s Latin-1 child; probe 30 mixed CJK, Greek and accented characters, encoded once and twice (code N3, unconfirmed).
 - [ ] Git error tickets from the security review of 2026-12-14-s-git-stderr-remote (2026-12-14):
   - an earlier `error: RPC failed; curl N Could not resolve host: X` line is chosen before the `fatal:` line, and an unconfigured host there isn't masked (SEC-3, unconfirmed with real git: needs a server that drops a POST);
   - server text in `fatal: remote error: …` is printed unmasked, escaped (SEC-4);
