@@ -172,20 +172,57 @@ export default defineConfig({{
 """
 
 
-# A stack frame: "at [async |new ]<name> (<where>)" or "at [async ]<where>", where is a
-# file's line (and column), native, <anonymous> or a Promise index. An assertion's own line may
-# start with "at" too (at least 3 rows expected, at 10:30:45).
-WHERE = r"(?:.*[/\\].*|[^\s:]+\.[A-Za-z]+):\d+(?::\d+)?"
-FRAME = re.compile(rf"at (?:async |new )?(?:.+ \((?:{WHERE}|native|<anonymous>|index \d+)\)"
-                   rf"|{WHERE}|<anonymous>)")
-FRAME_MAX = 300  # longer lines are never frames, and the match stays cheap
+# A stack frame: "at [async |new ]<name> (<where>)" or "at [async |new ]<where>", where is a
+# file's line (and column), native, <anonymous>, a Promise index or an eval origin. An
+# assertion's own line may start with "at" too (at least 3 rows expected, at 12/19/2026 10:30:45).
+# Plain string steps and one anchored search per line, so hostile error text stays linear.
+LOCATION_END = re.compile(r":[0-9]++(?::[0-9]++)?$")
+ABSOLUTE = re.compile(r"[/\\]|[A-Za-z]:[/\\]|[A-Za-z]+://")
+FRAME_MAX = 300  # longer lines are never frames
+
+
+def _location(path: str, spaced: bool) -> bool:
+    """Whether `path`, the part before a line number, names a file: it holds a slash, or it is
+    a file name (helper.ts); a space only inside parentheses or in an absolute path."""
+    if not path or (not spaced and any(c.isspace() for c in path) and not ABSOLUTE.match(path)):
+        return False
+    stem, dot, extension = path.rpartition(".")
+    return "/" in path or "\\" in path or bool(
+        stem and dot and extension.isascii() and extension.isalpha()
+        and not any(c.isspace() or c == ":" for c in path))
+
+
+def _frame(line: str) -> bool:
+    if len(line) > FRAME_MAX or not line.startswith("at "):
+        return False
+    rest = line[3:].removeprefix("async ").removeprefix("new ")
+    if rest == "<anonymous>":
+        return True
+    end = LOCATION_END.search(rest)
+    if end and _location(rest[:end.start()], False):
+        return True
+    # The name may hold parentheses (new Foo (bar)) and so may the place (eval at f (a.js:1:1)),
+    # so each " (" is tried; the line number is found once.
+    if not rest.endswith(")"):
+        return False
+    inner = rest[:-1]
+    end = LOCATION_END.search(inner)
+    start = inner.find(" (")
+    while start > 0:
+        where = inner[start + 2:]
+        located = end is not None and end.start() > start + 2 \
+            and _location(inner[start + 2:end.start()], True)
+        if located or where in ("native", "<anonymous>") or where.startswith("eval at ") \
+                or re.fullmatch(r"index [0-9]++", where):
+            return True
+        start = inner.find(" (", start + 1)
+    return False
 
 
 def _lines(text: str) -> list[str]:
     # The error's own lines, never the stack.
     lines = [line.strip() for line in ANSI.sub("", text).split("\n")]
-    return [line for line in lines
-            if line and not (len(line) <= FRAME_MAX and FRAME.fullmatch(line))]
+    return [line for line in lines if line and not _frame(line)]
 
 
 def _kept(text: str) -> str:

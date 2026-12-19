@@ -12,7 +12,14 @@
   - the non-session cookie rule's residual cases (L-3, SR2-5); a comma after is/was (L-4);
   - a 9-group IPv6 followed by another port (SR3-5); some ordinary links masked, not routed (SR4-4);
   - their review reports are gone: each needs the text that goes wrong before it can be fixed.
-- [ ] Leak scan tickets from the review of docs/sdlc/changes/2026-12-19-l-q2-leak-scan-tickets.md: 2026-12-19-l-q2-leak-scan-tickets (2026-12-19)
+- [ ] Leak scan and masker tickets from the review of docs/sdlc/changes/2026-12-19-l-q18-leak-masker-leftovers.md (its Review, Tickets): 2026-12-19-l-q18-leak-masker-leftovers (2026-12-19)
+  - owner's calls: a value in the Set line's description slot (`` `MEMBER_AUTH` (sunflower) ``) passes (SR2-2, C2-2); the short zero form masks `items[0:5000]` and refuses drafts quoting it (SR1-4, C1-6);
+  - the masker is 2.6–3.7× slower on digit-dense bodies: one `SHORT_START` before all short forms and a gate before the `%25` depths (C2-3);
+  - escapes still listed one by one before a short loopback form: JS `\40`, quoted-printable `=20`, `%25` 16+ layers deep (C2-4, SR2-4, SR2-5; guard against a longer address only, or decode in the masker);
+  - over-refused: `${OPS42X_AUTH:?}` for an account whose login is its upper-cased name (C2-5), a Set line off the documented form (C3-1), a doubly JSON-escaped empty pair (C1-9); `_local` reads `0127.0.0.1` as loopback (C2-6, unconfirmed);
+  - logins missed: a blank line before `1. member`, `is: 1. member`, `>` in a quoted attribute, more than three boolean attributes, `<input value="member">` after "is:" (C2-7, SR2-3); `at time (12/19/2026 10:30:45)` dropped as a frame (C2-8);
+  - unconfirmed: a numeric `Content-Length` equal to an all-digit login (SR1-5); `secrets_scan`'s link check and read are two steps (SR1-6); a third copy of the `_linked` walk (C1-11).
+- [x] Leak scan tickets from the review of docs/sdlc/changes/2026-12-19-l-q2-leak-scan-tickets.md: 2026-12-19-l-q2-leak-scan-tickets (2026-12-19); all done in 2026-12-19-l-q18-leak-masker-leftovers (2026-12-19)
   - `_holds_login` excludes the checked account's own `<NAME>_AUTH` in any case and without `$`, so `member_auth=sunflower` is missed for account `member` (SR2-2, C2-1); the `Set before running:` line's `<NAME>_AUTH` still refuses an account whose login is its own upper-cased name (SR2-3, owner's call);
   - `browser.FRAME` is cubic within its 300-character cap and misreads `at 12/19/2026 10:30:45` and eval frames (SR2-4, C2-3);
   - logins missed: a boolean attribute (`required`) between name and value, an HTML tag after "is:", `is:\n1. member` (SR2-5); a JSON-escaped empty pair is crossed (C2-2);
