@@ -643,3 +643,34 @@ def test_a_refusal_whose_cleanup_fails_says_both(make_repo, tmp_path, monkeypatc
     assert "symlinks point outside the copy" in err and "escape" in err
     assert str(dest) in err and "Permission denied" in err
     assert err.count("\n") == 1
+
+
+@pytest.mark.parametrize("origin, stderr", [
+    ("https://127.0.0.1:9/a.git?private_token=QSECRET",
+     b"remote: fatal: unable to access 'https://127.0.0.1:9/a.git?private_token="
+     b"QSECRET/': Couldn't connect\nfatal: early EOF\r\nerror: \x1b[31mforged\n"),
+    ("git://secret-host.invalid/a.git",
+     b"fatal: unable to look up secret-host.invalid (port 9418) (no such host)\n"),
+])
+def test_a_failed_clone_never_quotes_a_remote(make_repo, tmp_path, monkeypatch, origin,
+                                              stderr):
+    # Before git 2.45, upload-pack lazy-fetched a partial clone's missing objects from its
+    # promisor remote, so the clone's stderr could carry that URL, query token and all.
+    sys.path.insert(0, str(SCRIPTS))
+    import throwaway
+
+    repo = make_repo({"a.txt": "a\n"}, origin=origin)
+    commit(repo)
+    real = throwaway._git
+
+    def failing_clone(*args, **kwargs):
+        if "clone" in args:
+            return subprocess.CompletedProcess(args, 128, b"", stderr)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(throwaway, "_git", failing_clone)
+    why = throwaway._make(repo, tmp_path / "copy")
+    assert why is not None and why.startswith("git clone failed"), why
+    for secret in ("QSECRET", "127.0.0.1", "secret-host"):
+        assert secret not in why, why
+    assert "\n" not in why and "\r" not in why and "\x1b" not in why, repr(why)

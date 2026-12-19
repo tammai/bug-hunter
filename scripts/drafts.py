@@ -23,6 +23,11 @@ DRAFT_NAME = re.compile(r"^(\d+)\.md$")
 # Userinfo runs to the last @ before the path: a password may hold an un-escaped @.
 URL_ORIGIN = re.compile(r"^[a-z][a-z0-9+.-]*://(?:[^/]*@)?([^/:@]+)(?::\d+)?/(.+)$", re.I)
 SCP_ORIGIN = re.compile(r"^(?:[^@/]*@)?([^/:]+):(?!/)(.+)$")
+GIT_REMOTE_WORD = re.compile(r"\S*(?:://|@)\S*")
+REMOTE_HOST = re.compile(r"^[a-z][a-z0-9+.-]*://(?:[^/]*@)?(\[[^\]/]*\]|[^/:@]+)|"
+                         r"^(?:[^@/]*@)?([^/:]{2,}):", re.I)
+# The config keys whose values or names hold the URLs git may print a host of.
+REMOTE_CONFIG = r"^(remote\..*\.(url|pushurl)|url\..*\.(insteadof|pushinsteadof))$"
 
 
 # Never the URL itself: it can carry a user name and token.
@@ -68,6 +73,41 @@ def drafts_dir(repo: str) -> Path:
     if any(part in ("", ".", "..") for part in parts):
         raise ValueError(NO_FOLDER)
     return Path.home().joinpath(".bug-hunter", *parts, "drafts")
+
+
+def _git_error(stderr: str, remotes: str) -> str:
+    """git's first `fatal:` or `error:` line, safe to print: remotes masked, controls escaped.
+
+    `remotes` is `git config --get-regexp REMOTE_CONFIG`'s output for the repo git ran in.
+    """
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    line = next((line for line in lines if line.startswith(("fatal:", "error:"))),
+                lines[0] if lines else "no message")
+    # git hides a URL's user info but not a token in its query or path, and it quotes URLs and
+    # paths alike. A quote inside the URL breaks pairing, so all from the first quote goes; the
+    # text after the last one stays only when it follows a closing quote and isn't `: ` and
+    # curl's or ssh's reason, which names the host again.
+    head, quote, rest = line.partition("'")
+    if quote:
+        tail = rest.rpartition("'")[2]
+        keep = tail if tail[:1] in ("", " ") and ": " not in tail else ""
+        line = f"{head}<remote>{keep}"
+    line = GIT_REMOTE_WORD.sub("<remote>", line)
+    # git prints a host bare in some errors (`unable to look up h (port 9418)`), and rewrites
+    # URLs but not their hosts, so the configured remotes' hosts are masked wherever they are.
+    hosts = set()
+    for word in remotes.split():
+        word = word.removeprefix("url.").removesuffix(".insteadof").removesuffix(
+            ".pushinsteadof")
+        if match := REMOTE_HOST.match(word):
+            host = (match[1] or match[2]).strip("[]")
+            hosts |= {host, unquote(host)}  # git prints the host decoded
+    # An empty or one-letter host would mask every letter and leave nothing readable.
+    hosts = {host for host in hosts if len(host) > 1}
+    for host in sorted(hosts, key=len, reverse=True):
+        line = re.sub(re.escape(host), "<remote>", line, flags=re.I)
+    line = "".join(c if c.isprintable() else f"\\u{ord(c):04x}" for c in line)
+    return line[:300]
 
 
 def numbered(directory: Path) -> list[tuple[int, Path]]:

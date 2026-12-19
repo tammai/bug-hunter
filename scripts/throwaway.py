@@ -10,6 +10,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from drafts import REMOTE_CONFIG, _git_error
+
 WINDOWS = os.name == "nt"
 
 # What `git rev-parse --local-env-vars` lists: set inside a hook or alias of another repo, these
@@ -292,7 +294,10 @@ def _make(repo: Path, dest: Path, base: Path | None = None) -> str | None:
     clone = _git("clone", *_line_endings(), "--quiet", "--no-local", "--no-hardlinks",
                  "--depth", "1", "--", str(repo), str(dest))
     if clone.returncode != 0:
-        return f"git clone failed: {clone.stderr.decode(errors='replace').strip()}"
+        remotes = _git("-C", str(repo), "config", "--get-regexp", REMOTE_CONFIG, text=True,
+                       encoding="utf-8", errors="replace").stdout
+        why = _git_error(clone.stderr.decode(errors="replace"), remotes)
+        return f"git clone failed: {why}"
     # Without this, a repro's `git push` would write into the real repo.
     if _git("-C", str(dest), "remote", "remove", "origin").returncode != 0:
         return _discard(dest, "couldn't remove the copy's origin remote, which points at the "
