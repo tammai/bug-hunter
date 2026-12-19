@@ -13,7 +13,9 @@ RUNS = ("0" * 50_000, "0:" * 25_000, "0." * 25_000, ":" * 50_000, "a" * 50_000,
         "[0:0::0" * 7_000, ":::" * 16_000, "name=password type=text " * 2_000, "a=b " * 12_500,
         "password=x " * 4_500, "password is:\n" * 4_000, "the token is: \r\n" * 3_000,
         "password=\"\" " * 4_000, "http://localhost:5000\t" * 2_000, "$M_AUTH " * 6_000,
-        "news://localhost" * 3_000)
+        "news://localhost" * 3_000, "0:0:0:0:0:0:0:1:8" * 3_000, "0:0:0:0:0:0.0.0.1:8" * 2_500,
+        "\\/\\/" * 12_500, "//" * 25_000, "//localhost:5000" * 3_000, "\\/\\/[::1]" * 5_000,
+        "https:\\/\\/ref" * 3_500, "2001:db8::0:0:0:0:1:8" * 2_500)
 
 
 def test_long_hostile_runs_are_scanned_in_linear_time():

@@ -8,7 +8,11 @@
 - [ ] Oracle review tickets, from docs/sdlc/changes/2026-12-17-l-q1-oracle-leftovers.md: 2026-12-17-l-q1-oracle-leftovers (2026-12-18)
   - R3-1 (unconfirmed): `oracle._identity` keys stories by `(st_dev, st_ino)`, so a file system that reports `st_ino == 0` (some Windows and network ones) folds every story into the first; fall back to the path when `st_ino` is 0;
   - `drafts.sections` splits with `splitlines()` but `finding_v1._headings` with `split("\n")`, so a `\r` or `\x0b` line break can leave a section `render` can't place (now a `BadDraft`, not a traceback);
-- [ ] Leak scan and masker tickets, from the review of docs/sdlc/changes/2026-11-22-m-leak-scan-limits.md (C4-6, C4-8/S-7, trailing dots and S-5 are done there; the rest but these in docs/sdlc/changes/2026-12-19-l-q2-leak-scan-tickets.md): 2026-11-22-m-leak-scan-limits (2026-11-22)
+- [ ] Leak scan and masker tickets from the review of docs/sdlc/changes/2026-12-19-m-q16-leak-scan-residuals.md (its Review, Tickets): 2026-12-19-m-q16-leak-scan-residuals (2026-12-19)
+  - escaped links: a JSON or JS escape right after the host (`\u003b@evil.test`, `\x40`) passes the userinfo and non-ASCII guards (SR1-3); a JSON-escaped `@` in `at()`'s userinfo hides a dotless target from the masker (C2-2, unconfirmed);
+  - decision: protocol-relative routing rewrites `//ref` in comments and prose for a dotless or default-port loopback target (SR1-4, unconfirmed);
+  - a closed IPv6 spelling with the target's own port masks as `<target>:5000` (SR1-5, C2-3, SR2-2); a quoted 4–5 character cookie value echoed with its quotes isn't masked (SR2-1); `_holds_login` reads cookie names with its own split (C2-4); no test of a seven-group spelling ending in `::` (SR2-3).
+- [x] Leak scan and masker tickets, from the review of docs/sdlc/changes/2026-11-22-m-leak-scan-limits.md (C4-6, C4-8/S-7, trailing dots and S-5 are done there; the rest but these in docs/sdlc/changes/2026-12-19-l-q2-leak-scan-tickets.md): 2026-11-22-m-leak-scan-limits (2026-11-22); done in 2026-12-19-m-q16-leak-scan-residuals (2026-12-19), L-4 with no change (nothing wrong found)
   - the non-session cookie rule's residual cases (L-3, SR2-5); a comma after is/was (L-4);
   - a 9-group IPv6 followed by another port (SR3-5); some ordinary links masked, not routed (SR4-4);
   - their review reports are gone: each needs the text that goes wrong before it can be fixed.
