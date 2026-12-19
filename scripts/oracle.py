@@ -7,7 +7,7 @@ import os
 import re
 import subprocess
 import sys
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePath, PurePosixPath
 
 import scope
 from drafts import REMOTE_CONFIG, _git_error, fenced, sections
@@ -328,6 +328,15 @@ def _hunted(name: str, tracked: set[str]) -> bool:
     return name in tracked and path.suffix in scope.SOURCE_EXTENSIONS and not scope._is_test(path)
 
 
+def _absolute(spec: PurePath, abspath=os.path.abspath) -> PurePath:
+    # Joined as written, so `..` stays. On Windows a path's anchor alone is made absolute: a
+    # drive (C:repo\spec) is relative to that drive's own working folder, a root (\repo) to
+    # the working folder's drive.
+    if spec.is_absolute():
+        return spec
+    return type(spec)(abspath(spec.anchor or os.curdir)) / spec.relative_to(spec.anchor)
+
+
 def build(repo: str, spec: Path, live: bool = False) -> dict:
     """The spec's features as parts; with `live`, only those whose files define routes."""
     # Absolute but unresolved, so a link is seen rather than followed: a spec folder inside
@@ -336,7 +345,7 @@ def build(repo: str, spec: Path, live: bool = False) -> dict:
     # 8.3 short name, a link above the repo) can't make it look outside the repo. `..` is kept
     # as written, not collapsed: the OS reads link/.. from the link's target.
     repo_real = Path(repo).resolve()
-    spec_abs = spec if spec.is_absolute() else Path.cwd() / spec
+    spec_abs = _absolute(spec)
     for folder in (*reversed(spec_abs.parents), spec_abs):
         if (os.path.islink(folder) or os.path.isjunction(folder)) \
                 and folder.parent.resolve().is_relative_to(repo_real):

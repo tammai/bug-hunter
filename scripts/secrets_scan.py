@@ -238,6 +238,14 @@ def _is_env(name: str) -> bool:
     return name.startswith(".env") and name not in (".env.example", ".env.sample")
 
 
+def _linked(root: Path, path: Path) -> bool:
+    """Whether `path`, or a folder between `root` and it, is a symlink or junction."""
+    # scope._linked's walk, copied: scope imports this module.
+    parts = path.relative_to(root).parts
+    return any(os.path.islink(p) or os.path.isjunction(p)
+               for p in (root.joinpath(*parts[:i]) for i in range(1, len(parts) + 1)))
+
+
 def _text(path: Path) -> str | None:
     """A regular, small, UTF-8 text file's contents; None for anything to skip."""
     try:
@@ -264,7 +272,8 @@ def _scan_file(repo: Path, name: str, committed: bool,
     rel = PurePosixPath(name)
     if any(part in RULES["skip_dirs"] for part in rel.parts[:-1]):
         return []
-    text = _text(repo / name)
+    # Never through a link, the file's or a folder's: it could point out of the repo.
+    text = None if _linked(repo, repo / name) else _text(repo / name)
     if text is None:
         return []
     found = []

@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, quote_plus, unquote_to_bytes, urlsplit
 
-from drafts import _host, _host_patterns, _link_pattern, drafts_dir
+from drafts import _host, _host_patterns, _link_pattern, _local, drafts_dir
 from stub_server import _redact_body, _redact_query
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -281,8 +281,8 @@ def _place(target: dict) -> tuple:
     # Base paths don't count: two apps on one origin share an address key in the masking.
     url = urlsplit(target["url"])
     port = url.port or (443 if url.scheme == "https" else 80)
-    host = (url.hostname or "").lower()
-    return url.scheme, "loopback" if host in LOCAL_HOSTS else host, port
+    host = _host(url)
+    return url.scheme, "loopback" if _local(host, LOCAL_HOSTS) else host, port
 
 
 def _leaves_base(path: str) -> str | None:
@@ -684,8 +684,9 @@ def _handler(target: dict, log: Path, budget: int, rate: float, seen: list, prox
                 if name.lower() not in NOT_FORWARDED:
                     self.send_header(name, mask(value.encode("latin-1")).decode("latin-1"))
             if self.command == "HEAD":
+                # A length is digits; any other text could carry the target's host.
                 length = response.getheader("Content-Length")
-                if length is not None:
+                if length is not None and length.isascii() and length.isdigit():
                     self.send_header("Content-Length", length)
             else:
                 self.send_header("Content-Length", str(len(data)))
