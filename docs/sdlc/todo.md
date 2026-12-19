@@ -2,15 +2,12 @@
 
 ## Open
 
-- [ ] `oracle.py` tickets left by 2026-11-22-m-oracle-tickets (each needs `drafts.py`, `scope.py` or `contracts.py`, or wasn't asked for): 2026-11-22-m-oracle-tickets (2026-11-22)
-  - the verifier's "Cited criteria" come only from the part's own criteria, while `drafts.py check` accepts any ID in the lock;
-  - `classify_by_oracle` parses the spec twice (`drafts.oracle_problems` would return what it loaded);
-  - four section parsers (`drafts.expected_body`, `finding_v1._sections`, `oracle._section`, `contracts._section`);
-  - the max, budget and live cuts duplicated from `scope.py`;
+- [ ] `oracle.py` tickets left by 2026-11-22-m-oracle-tickets that Q-001 didn't ask for (the cited criteria, the double spec parse, three of the four section parsers, the cuts, the numstat cost and the first-story brief are done in 2026-12-17-l-q1-oracle-leftovers; `contracts._section` stays, vendored): 2026-11-22-m-oracle-tickets (2026-11-22)
   - `_repo_path` beside `scope._relative` (not equivalent: `_relative` resolves absolute paths and maps `docs_dir: "."` to the default);
   - the install warnings repeated from `scope._main`;
-  - the all-history numstat walk's cost on large repos (R2-4);
-  - the hunter's brief comes from the first criterion's story file only (R2-5);
+- [ ] Oracle review tickets, from docs/sdlc/changes/2026-12-17-l-q1-oracle-leftovers.md: 2026-12-17-l-q1-oracle-leftovers (2026-12-18)
+  - R3-1 (unconfirmed): `oracle._identity` keys stories by `(st_dev, st_ino)`, so a file system that reports `st_ino == 0` (some Windows and network ones) folds every story into the first; fall back to the path when `st_ino` is 0;
+  - `drafts.sections` splits with `splitlines()` but `finding_v1._headings` with `split("\n")`, so a `\r` or `\x0b` line break can leave a section `render` can't place (now a `BadDraft`, not a traceback);
 - [ ] Leak scan and masker tickets, from the review of docs/sdlc/changes/2026-11-22-m-leak-scan-limits.md (C4-6, C4-8/S-7, trailing dots and S-5 are done there): 2026-11-22-m-leak-scan-limits (2026-11-22)
   - a response body cut before masking (SR1-5); sibling readers of repo files without the folder-link guard (SR1-6, L3); `..` in a spec path (SR1-7);
   - placeholders of other accounts, and a non-word login equal to the account name, refused (C3 CR4-3); a newline after "is:" ends the login look (CR4-5);
@@ -67,7 +64,7 @@
   - `report` doesn't show `cannot_run`, only `result.json` does (r2 L-b); `_write_text` doesn't fsync the folder after the rename (r2 L-d); two rare root-cause spellings are still unread (r2 M5);
   - `bug_hunter_commit` doesn't say when the tree was dirty, so two uncommitted before/after runs record the same sha (r1 L3); a background process holding claude's stdout makes a finished case wait for `--timeout` (r1 L7); no test for git never prompting (r1 M9);
   - some bad drafts' output is real (godotenv 03, markdown2 04, json-server 05): a `REPRODUCES` there measures a verifier that doesn't check cited lines or Expected, which `/hunt` step 2 is meant to fix; revisit once step 2 lands (r1 L5).
-- [ ] `tests/test_live_proxy.py::test_budget_and_rate` is flaky under load: it joins its 6 threads with a timeout and doesn't check they finished before the 7th request that expects 429. Failed twice in full runs during 2026-12-01-l-hunt-benchmark, passes alone (2026-12-01)
+- [x] `tests/test_live_proxy.py::test_budget_and_rate` is flaky under load: it joins its 6 threads with a timeout and doesn't check they finished before the 7th request that expects 429. Failed twice in full runs during 2026-12-01-l-hunt-benchmark, passes alone (2026-12-01). Done in fix-flaky-budget-rate-test (2026-12-12): checks the threads finished, keeps a failed call's error, and times the batch from the test instead of the stub's arrival gaps
 
 ## Upstream
 

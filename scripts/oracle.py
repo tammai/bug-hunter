@@ -10,12 +10,14 @@ import sys
 from pathlib import Path, PurePosixPath
 
 import scope
-from drafts import REMOTE_CONFIG, _git_error, fenced
+from drafts import REMOTE_CONFIG, _git_error, fenced, sections
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "contracts" / "v1"))
 contracts = importlib.import_module("contracts")  # vendored: importable only after the insert
 
 MAX_FILES = 8
+# Windows refuses a command line past 32,767 characters.
+MAX_COMMAND = 30_000
 # C1: a spec-backed `F-<feature>.AC<n>`, or a standalone `AC-<nnn>` not inside a longer ID.
 ID = r"(?:F-[A-Z][A-Z0-9]*-[0-9]+\.AC[0-9]+|(?<![\w.-])AC-[0-9]{3,})"
 CRITERION = re.compile(rf"\b{ID}\b")
@@ -30,6 +32,11 @@ NO_FILES = "no source files: no sdlc state or commit names its criteria"
 NO_ROUTES = "its files define no HTTP routes"
 
 
+GIT_PINS = ("-c", "core.quotepath=off", "-c", "color.ui=never", "-c", "log.showSignature=false",
+            "-c", "log.follow=false", "-c", "log.showRoot=true", "-c", "log.diffMerges=separate",
+            "-c", "diff.algorithm=myers")
+
+
 class BadOracle(ValueError):
     pass
 
@@ -41,10 +48,7 @@ def _git(repo: str, *args: str, stdin: str | None = None) -> str:
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
     try:
         result = subprocess.run(
-            ["git", "-C", repo, "-c", "core.quotepath=off", "-c", "color.ui=never",
-             "-c", "log.showSignature=false", "-c", "log.follow=false",
-             "-c", "log.showRoot=true", "-c", "log.diffMerges=separate",
-             "-c", "diff.algorithm=myers", *args],
+            ["git", "-C", repo, *GIT_PINS, *args],
             input=stdin, capture_output=True, text=True, encoding="utf-8", errors="replace",
             env={**env, "LC_ALL": "C"},  # untranslated, so the unborn case is known
         )
@@ -70,13 +74,7 @@ def _git(repo: str, *args: str, stdin: str | None = None) -> str:
 
 def _section(text: str, heading: str) -> list[str]:
     """The lines under `## heading`, up to the next `## `."""
-    lines, inside = [], False
-    for line, in_fence in fenced(text.splitlines()):
-        if line.startswith("## ") and not in_fence:
-            inside = line[3:].strip().casefold() == heading.casefold()
-        elif inside:
-            lines.append(line)
-    return lines
+    return sections(text).get(heading.casefold(), [])
 
 
 _linked = scope._linked
@@ -167,6 +165,15 @@ def _load_story(spec: Path, rel: str) -> tuple[Path | None, tuple[dict, dict, st
     if path is not None and (_linked(spec, path) or not path.is_file()):
         path = None
     return path, _story(_read(path, spec) if path else "")
+
+
+def _identity(path: Path) -> tuple[int, int] | Path:
+    """The file a path names (device and inode); the path itself when it can't be read."""
+    try:
+        st = path.stat()
+    except OSError:
+        return path
+    return st.st_dev, st.st_ino
 
 
 def _inside(spec: Path, rel: str) -> Path | None:
@@ -269,10 +276,38 @@ def _brought_in(commit: str, parents: dict[str, list[str]]) -> set[str]:
 
 
 def _numstat(repo: str, *args: str, stdin: str | None = None,
-             keep: set[str] | None = None) -> dict[str, dict[str, int]]:
-    """Added + deleted lines per file (only `keep`'s, when given), per commit."""
-    out = _git(repo, "log", "-z", "--numstat", "--no-renames", "--format=%x01%H", *args,
-               stdin=stdin)
+             paths: list[str] | None = None) -> dict[str, dict[str, int]]:
+    """Added + deleted lines per file (only `paths`', when given), per commit."""
+    if paths is None:
+        return _count(_git(repo, "log", "-z", "--numstat", "--no-renames", "--format=%x01%H",
+                           *args, stdin=stdin))
+    # Literal, so a name the hunted repo chose (`*`, `:(glob)`, `[ab]`) matches only itself;
+    # --full-history, so a merge that kept one side's file still counts the other side's.
+    command = ["log", "-z", "--numstat", "--no-renames", "--format=%x01%H", "--full-history",
+               *args, "--"]
+    fixed = sum(_cost(a) for a in ("git", "-C", repo, *GIT_PINS, *command))
+    per: dict[str, dict[str, int]] = {}
+    batch: list[str] = []
+    used = fixed
+    for spec in [f":(literal){p}" for p in paths] + [None]:
+        if batch and (spec is None or used + _cost(spec) > MAX_COMMAND):
+            for commit, lines in _count(_git(repo, *command, *batch)).items():
+                counted = per.setdefault(commit, {})
+                for name, n in lines.items():
+                    counted[name] = counted.get(name, 0) + n
+            batch, used = [], fixed
+        if spec is not None:
+            batch.append(spec)
+            used += _cost(spec)
+    return per
+
+
+def _cost(arg: str) -> int:
+    """What one argument adds to a Windows command line: quoted, escaped, in UTF-16 units."""
+    return len(subprocess.list2cmdline([arg]).encode("utf-16-le")) // 2 + 1
+
+
+def _count(out: str) -> dict[str, dict[str, int]]:
     per: dict[str, dict[str, int]] = {}
     lines: dict[str, int] = {}
     for chunk in out.split("\0"):
@@ -282,7 +317,7 @@ def _numstat(repo: str, *args: str, stdin: str | None = None,
             lines = per.setdefault(header, {}) if HASH.fullmatch(header) else {}
             continue
         fields = chunk.split("\t", 2)
-        if len(fields) == 3 and (keep is None or fields[2] in keep):
+        if len(fields) == 3:
             lines[fields[2]] = lines.get(fields[2], 0) + sum(
                 int(n) for n in fields[:2] if n.isascii() and n.isdigit() and len(n) < 10)
     return per
@@ -339,13 +374,13 @@ def build(repo: str, spec: Path, live: bool = False) -> dict:
         plans[feature] = (commits, list(dict.fromkeys(
             f for r in mine for f in r["files"] if _hunted(f, tracked))))
     # One walk over every feature's commits (a merge as its first-parent diff), and one over
-    # all history for the files of features no commit names (merges left out: counted once;
-    # no pathspec, so no file list on the command line).
+    # all history for the files of features no commit names (merges left out: counted once),
+    # split only when the file list would overrun a command line.
     walked = sorted({h for commits, _ in plans.values() for h in commits})
     by_commit = _numstat(repo, "--no-walk", "-m", "--first-parent", "--stdin",
                          stdin="\n".join(walked) + "\n") if walked else {}
-    unnamed = {f for commits, files in plans.values() if not commits for f in files}
-    history = _numstat(repo, keep=unnamed) if unnamed else {}
+    unnamed = sorted({f for commits, files in plans.values() if not commits for f in files})
+    history = _numstat(repo, paths=unnamed) if unnamed else {}
     stories: dict[str, tuple] = {}
 
     parts, not_hunted = [], []
@@ -372,13 +407,22 @@ def build(repo: str, spec: Path, live: bool = False) -> dict:
         for c in crits:
             if c["file"] not in stories:
                 stories[c["file"]] = _load_story(spec, c["file"])
-        story_path, (_, _, story_text) = stories[crits[0]["file"]]
+        # Keyed by the file, not the lock's spelling: `a.md`, `./a.md` and, on a
+        # case-insensitive file system, `A.MD` are one story. The first spelling is kept.
+        by_file: dict = {}
+        for path, story in (stories[f] for f in dict.fromkeys(c["file"] for c in crits)):
+            if path:
+                by_file.setdefault(_identity(path), (path, story))
+        mine = list(by_file.values())
+        story_paths = [path for path, _ in mine]
+        story_text = "\n".join(text for _, (_, _, text) in mine)
         texts = {c["id"]: stories[c["file"]][1][0].get(c["id"], "") for c in crits}
         hashes = {c["id"]: stories[c["file"]][1][1].get(c["id"]) for c in crits}
         # C3: a criterion whose line changed since the lock (or can't be read) is at level 0.
         level = {c["id"]: c["level"] if hashes[c["id"]] is not None
                  and hashes[c["id"]] == c["text_sha256"] else 0 for c in crits}
-        failure_modes = [line for line in _section(story_text, "Failure modes")
+        failure_modes = [line for _, (_, _, text) in mine
+                         for line in _section(text, "Failure modes")
                          if line.strip().startswith("- ") and line.strip()[2:].strip().casefold()
                          not in ("none", "")]
         part = {
@@ -386,8 +430,10 @@ def build(repo: str, spec: Path, live: bool = False) -> dict:
             "dir": str(PurePosixPath(kept[0]).parent),
             "files": kept,
             "files_left_out": left_out,
-            "story": (f"{spec_rel}/{story_path.relative_to(spec).as_posix()}"
-                      if story_path else None),
+            "story": (f"{spec_rel}/{story_paths[0].relative_to(spec).as_posix()}"
+                      if story_paths else None),
+            "stories": [f"{spec_rel}/{path.relative_to(spec).as_posix()}"
+                        for path in story_paths],
             "criteria": [{"id": c["id"], "level": level[c["id"]], "text": texts[c["id"]]}
                          for c in crits],
             "domain_rules": rule_citations(story_text, headings)[0],
@@ -429,11 +475,7 @@ def _main(argv: list[str] | None = None) -> int:
     s.add_argument("--budget", type=int, help="pre-approved tokens (worst case per hunter)")
     s.add_argument("--live", action="store_true", help="hunt a running server: add live-http")
     args = parser.parse_args(argv)
-    if args.cap is not None and args.cap < 1:
-        parser.error("--max must be 1 or more")
-    if args.budget is not None and args.budget < scope.WORST_CASE_PER_HUNTER:
-        print(f"error: --budget {args.budget} is below one hunter's worst case "
-              f"({scope.WORST_CASE_PER_HUNTER} tokens), so nothing would run", file=sys.stderr)
+    if not scope._check_cuts(parser, args):
         return 1
     try:
         out = build(args.repo, args.oracle, args.live)
@@ -458,16 +500,7 @@ def _main(argv: list[str] | None = None) -> int:
             print("error: no feature has source files: no sdlc state or commit names its "
                   "criteria", file=sys.stderr)
         return 1
-    keep = len(parts) if args.cap is None else min(args.cap, len(parts))
-    if args.budget is not None:
-        after_max = keep
-        keep = min(keep, args.budget // scope.WORST_CASE_PER_HUNTER)
-        # Only what the budget cut, as scope.py reports it; --max's cut is in `skipped` too.
-        out["budget"] = {"tokens": args.budget, "per_hunter": scope.WORST_CASE_PER_HUNTER,
-                         "left_out": after_max - keep}
-    out["parts"], out["skipped"] = parts[:keep], parts[keep:]
-    out["hunters"] = keep
-    out["est_tokens"] = keep * scope.TOKENS_PER_HUNTER
+    out.update(scope._cut(parts, args.cap, args.budget))
     root = Path(args.repo).resolve()
     for part in out["parts"]:
         if scope._calls_third_parties(root, part["files"]):
