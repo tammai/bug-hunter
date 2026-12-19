@@ -34,10 +34,16 @@
 - [ ] Review tickets from 2026-12-19-l-q3-replay-departure-leftovers (2026-12-19):
   - the `BH_DRAFT_END` check runs after the hunter's heredoc already ran, so it drops a cut draft but can't undo its commands; a random delimiter per run, or a `replay` that reads the draft from stdin (security M-2, code M5);
   - long non-ASCII paths behind a `%25` layer may take extra decode rounds through `_leaves_base`'s Latin-1 child; probe 30 mixed CJK, Greek and accented characters, encoded once and twice (code N3, unconfirmed).
-- [ ] Git error tickets from the security review of 2026-12-14-s-git-stderr-remote (2026-12-14):
+- [x] Git error tickets from the security review of 2026-12-14-s-git-stderr-remote (2026-12-14):
   - an earlier `error: RPC failed; curl N Could not resolve host: X` line is chosen before the `fatal:` line, and an unconfigured host there isn't masked (SEC-3, unconfirmed with real git: needs a server that drops a POST);
   - server text in `fatal: remote error: …` is printed unmasked, escaped (SEC-4);
-  - a double-quoted URL or one with spaces escapes the shape mask; git doesn't print them so today (SEC-5).
+  - a double-quoted URL or one with spaces escapes the shape mask; git doesn't print them so today (SEC-5). Done in 2026-12-20-s-q19-git-stderr-leftovers (2026-12-20)
+- [ ] Git error tickets from the security review of 2026-12-20-s-q19-git-stderr-leftovers (2026-12-20):
+  - server text with no `remote:` marker is still printed: over ssh the server's own stderr can start `fatal:` before git's `fatal: Could not read from remote repository.`, and git quotes server lines bare in `invalid ls-refs response: …`, `invalid shallow line: …`, `bad line length character: …` (SEC-1, medium; owner's call: prefer git's last `fatal:` line, cut after those phrases);
+  - `_git_error`'s host-reason phrases miss `SSL_ERROR_SYSCALL in connection to <host>:443` and ssh's `Connection reset/closed by <host> port 22`, which leak only with no `fatal:` line (SEC-2, unconfirmed: look for such real git output; or cut an `error: RPC failed` line after `curl <n>`);
+  - an unquoted URL holding `: ` leaks what follows it (`https://h/a?t=AB: SECRET/…`), the limit of running a URL to git's `: ` (SEC-3);
+  - each stderr line isn't capped before masking, so a server's 32k-character line costs 3.4 s of regex time (SEC-4, low);
+  - an apostrophe in a contraction starts the quote mask (`fatal: couldn't find remote ref main` → `fatal: couldn<remote>`) (SEC-6, low, since 2026-12-14).
 - [x] `post.py` hangs instead of refusing a locked drafts folder on Windows with Python 3.12: `tempfile.mkstemp` retries a refused create up to `os.TMP_MAX` (2^31) times there, because `os.access` can't see a deny ACL (3.13+ stops after 20). The two `tests/test_post.py` lock tests skip on 3.12 and stay in `.sdlc/baseline.md` until this is fixed. Found by the first `windows-latest` run in 2026-11-22-m-windows-suite (2026-11-22). Done in 2026-12-01-s-post-lock-py312 (2026-12-01)
 - [ ] Drafts folder tickets from the security review of 2026-12-14-s-windows-drafts-escape (2026-12-14):
   - on Windows, origin parts that differ only by a trailing dot or space (`acme./web`, `acme /web`) or by letter case share one folder, so one repo can read another's drafts and `targets.json`; refusing them would reject origins accepted today, so it's the owner's call (S3);
