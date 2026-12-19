@@ -75,6 +75,15 @@ def _tracked(repo: str) -> list[str] | None:
     return [name.decode("utf-8", "replace") for name in out.split(b"\0") if name]
 
 
+def _linked(root: Path, name: str) -> bool:
+    # Never through a link, the file's or a folder's: it could point out of the repo. Junctions
+    # too, which islink doesn't report. scope._linked's check, kept here since this script
+    # runs alone; `name` is relative to root.
+    parts = PurePosixPath(name).parts
+    return any(os.path.islink(p) or os.path.isjunction(p)
+               for p in (root.joinpath(*parts[:i]) for i in range(1, len(parts) + 1)))
+
+
 def _has_dev_dependency(path: Path) -> bool:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -93,7 +102,7 @@ def detect(repo: str, env: dict[str, str]) -> dict:
     root = Path(repo)
     listing = [n for n in tracked if PurePosixPath(n).name == "package.json"
                and "node_modules" not in PurePosixPath(n).parts]
-    wanting = [n for n in sorted(listing) if not (root / n).is_symlink()
+    wanting = [n for n in sorted(listing) if not _linked(root, n)
                and _has_dev_dependency(root / n)]
     if not wanting:
         return {"available": False, "dir": None,
@@ -103,7 +112,7 @@ def detect(repo: str, env: dict[str, str]) -> dict:
         folder = PurePosixPath(name).parent
         for lock in LOCKFILES:
             path = (folder / lock).as_posix()
-            if path in names and not (root / path).is_symlink():
+            if path in names and not _linked(root, path):
                 try:
                     # Bytes: bun.lockb is binary, and the name is still spelled out in it.
                     found = PACKAGE.encode() in (root / path).read_bytes()
@@ -163,10 +172,20 @@ export default defineConfig({{
 """
 
 
+# A stack frame: "at [async |new ]<name> (<where>)" or "at [async ]<where>", where is a
+# file's line (and column), native, <anonymous> or a Promise index. An assertion's own line may
+# start with "at" too (at least 3 rows expected, at 10:30:45).
+WHERE = r"(?:.*[/\\].*|[^\s:]+\.[A-Za-z]+):\d+(?::\d+)?"
+FRAME = re.compile(rf"at (?:async |new )?(?:.+ \((?:{WHERE}|native|<anonymous>|index \d+)\)"
+                   rf"|{WHERE}|<anonymous>)")
+FRAME_MAX = 300  # longer lines are never frames, and the match stays cheap
+
+
 def _lines(text: str) -> list[str]:
     # The error's own lines, never the stack.
     lines = [line.strip() for line in ANSI.sub("", text).split("\n")]
-    return [line for line in lines if line and not line.startswith("at ")]
+    return [line for line in lines
+            if line and not (len(line) <= FRAME_MAX and FRAME.fullmatch(line))]
 
 
 def _kept(text: str) -> str:

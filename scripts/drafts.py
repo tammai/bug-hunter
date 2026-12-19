@@ -178,6 +178,15 @@ def leaks(text: str, target: dict, variable: str = "BASE", replay: bool = False)
         found.append(f"names the {whose} host: write \"${variable}\" instead")
     if any("x-bug-hunter-account" in t.lower() for t in spellings):
         found.append(f"writes the proxy's account header: write {login('<ACCOUNT>')} instead")
+    # The placeholders drafts are told to write, of every account, exactly as written
+    # ($ADMIN7_AUTH, ACCEPT_ACCOUNT_ADMIN7): one whose login is another account's name, or its
+    # own upper-cased, must not make them a login. Case-sensitive and with the `$`, so a field
+    # or cookie named like one (user_auth=…, USER_AUTH=…) keeps the context of its value.
+    names = "|".join(re.escape(n.upper()) for n in target["accounts"])
+    if names:
+        placeholder = re.compile(rf"\$\{{?(?:{names})_AUTH(?![\w-])"
+                                 rf"|(?<![\w-])ACCEPT_ACCOUNT_(?:{names})(?![\w-])")
+        spellings = {placeholder.sub(" ", t) for t in spellings}
     for name, headers in target["accounts"].items():
         if any(_holds_login(t, name, headers, target["url"]) for t in spellings):
             found.append(f"holds a login value of account {name}: "
@@ -268,13 +277,22 @@ def _holds_login(text: str, account: str, headers: dict, url: str) -> bool:
     # password is: …, the token value was **…**), then anything but a sentence or line end.
     # Up to three other quoted attributes or keys may stand beside that `value` (name="password"
     # type="text" value="…"); bounded, so a hostile run of them stays linear.
-    punct = r"[^\w\s]\W*+"
-    attr = (r"[\w-]++[\"']?\s*+[:=]\s*+(?:\"[^\"\n]{0,256}+\"|'[^'\n]{0,256}+')"
+    # Never across an empty quoted value (password="" member): the value there is empty. A
+    # pair beside another quote or before a word ("""…""", ''member'') isn't empty.
+    empty = r"""(?!(?<!["'])(?:""|'')(?![\w"']))"""
+    punct = rf"{empty}[^\w\s](?:{empty}\W)*+"
+    attr = (r"[\w-]++[\"']?\s*+[:=]\s*+(?:\"[^\"\n]{0,256}+\"|'[^'\n]{0,256}+'"
+            r"|[^\s\"'<>=`,]{1,256}+)"
             r"[\s,]*+[\"']?")
+    # Unquoted HTML attributes too (name=password type=text value=…), after a space.
+    bare = (r"[\w-]++\s*+=\s*+(?:\"[^\"\n]{0,256}+\"|'[^'\n]{0,256}+'"
+            r"|[^\s\"'<>=`]{1,256}+)\s++")
+    # After "is:" and any markup (**, _), the value may start on the next line.
     field = (rf"(?:{name}\s*+{punct}(?:(?:{attr}){{0,3}}(?i:value)[\"']?\s*+[:=>]"
              rf"\s*+(?:\[\s*+)?[\"']?)?|(?=-){name}\s++"
+             rf"|{name}\s++(?:{bare}){{0,3}}(?i:value)\s*+=\s*+[\"']?"
              rf"|(?:{prose}|{PROSE_TWO_WORDS})\s++(?:(?i:value)\s++)?(?i:is|was)(?![\w-])"
-             rf"[^\w\n.!?;]*+)"
+             rf"(?:[^\S\n]*+[^\w\s.!?;:]*+:(?:[^\w\n.!?;]|_)*+\n)?[^\w\n.!?;]*+)"
              rf"{f'(?:{scheme})?' if scheme else ''}")
     before = f"(?:{field}|\\b{scheme})" if scheme else field
     word = "|".join(map(re.escape, words))
@@ -352,9 +370,14 @@ ZONE = r"(?:%[^\]\s]{0,64}+)?"
 HOST_END = r"(?!(?-i:[0-9A-Za-z_.-])|:[0-9])"
 # An `@` written as an HTML reference (with or without `;`) or a JSON escape.
 AT = r"(?:&(?:#0*64(?![0-9])|#x0*40(?![0-9a-f])|commat;)|\\u0040)"
-# The addresses a loopback target is reached at besides "localhost": 0.0.0.0 reaches the same
-# server.
-LOOPBACK = tuple(map(ipaddress.ip_address, ("127.0.0.1", "0.0.0.0", "::1")))
+# Where a short IPv4 form (127.1, 0.0.0.0) may start: not inside a longer address
+# (192.168.127.1, 10.0.0.0.0), but after an escape that ends in a digit (%20, \x20, \u0020,
+# \040), which the masker sees undecoded.
+SHORT_START = (r"(?:(?<![0-9.])|(?<=%[0-9a-f]{2})|(?<=\\x[0-9a-f]{2})|(?<=\\u[0-9a-f]{4})"
+               r"|(?<=\\[0-7]{3}))")
+# The addresses a loopback target is reached at besides "localhost" and 127.0.0.0/8 (one
+# pattern, below): 0.0.0.0 and :: reach the same server.
+LOOPBACK = tuple(map(ipaddress.ip_address, ("0.0.0.0", "::1", "::")))
 
 
 def _host(url) -> str:
@@ -380,20 +403,29 @@ def _ip_spellings(address) -> list[tuple[str, str]]:
     zone) or not."""
     if address.version == 4:
         # A leading 0* starts only at a run's first zero, so a long run of zeros stays linear.
-        # 0.0.0.0 and 127.0.0.1's short forms (127.1, 127.0.1) need a left boundary, or they
-        # match inside 10.0.0.0.0 or 192.168.127.1.
-        guard = "(?<![0-9.])" if address.packed == bytes(4) else "(?<!0)"
+        # 0.0.0.0 needs SHORT_START, or it matches inside 10.0.0.0.0.
+        guard = SHORT_START if address.packed == bytes(4) else "(?<!0)"
         found = [(guard + _octets(address), "(?![0-9])")]
-        if str(address) == "127.0.0.1":
-            found.append((r"(?<![0-9.])0*127(?:\.0*0)?\.0*1", "(?![0-9])"))
         return found + _ip_spellings(ipaddress.IPv6Address(f"::ffff:{address}"))
     tree = _ipv6_pattern(address)
     return [(rf"\[{tree}{ZONE}\]", ""), (tree, V6_END)]
 
 
+def _loopback_net() -> list[str]:
+    """Every spelling of any 127.0.0.0/8 address: dotted, padded or short (127.1, 127.0.1), and
+    IPv4-mapped IPv6, dotted or hex (::ffff:7f00:2), bracketed with a zone or not."""
+    # The whole form needs only a zero guard, like any IPv4 target; the short forms need
+    # SHORT_START. Possessive digit runs stay linear.
+    dotted = [r"(?<!0)0*+127(?:\.[0-9]++){3}", rf"{SHORT_START}0*+127(?:\.[0-9]++){{1,2}}"]
+    mapped = _ipv6_pattern(ipaddress.IPv6Address("::ffff:127.0.0.1"),
+                           r"7f[0-9a-f]{2}", "[0-9a-f]{1,4}",
+                           r"0*+127\.[0-9]++\.[0-9]++\.[0-9]++")
+    return dotted + [rf"\[{mapped}{ZONE}\]", mapped]
+
+
 def _loopback() -> str:
     """Every spelling of a loopback host: localhost and each loopback address's IP spellings."""
-    spellings = [s for a in LOOPBACK for s, _ in _ip_spellings(a)]
+    spellings = _loopback_net() + [s for a in LOOPBACK for s, _ in _ip_spellings(a)]
     # The lookahead fails at once where no spelling can start.
     return rf"(?=[l0-9\[:])(?:localhost\.?|{'|'.join(spellings)})"
 
@@ -431,7 +463,9 @@ def _host_patterns(url, local_hosts: set[str]) -> list[str]:
             return [rf"{scheme}{alias}{HOST_END}"]
         # A URL leaves out its own scheme's default port, whatever the target's scheme is.
         found = [rf"{alias}{_port(effective)}"]
-        prefix = {80: at("(?:(?<=http)|(?<=ws))"),
+        # Whatever is glued before the scheme (an undecoded \n, %0A, git+): only news:// and
+        # snews://, which end in "ws", aren't ws://.
+        prefix = {80: at("(?:(?<=http)|(?<=ws)(?<!news))"),
                   443: at("(?:(?<=https)|(?<=wss))")}.get(effective)
         if prefix:
             found.append(rf"{prefix}{alias}{HOST_END}")
@@ -478,20 +512,26 @@ def _link_pattern(url, local_hosts: set[str]) -> str:
     # fold K or ſ into ASCII: that is no link the listener serves, so the host is masked
     # instead. Not where userinfo follows, plain, as an entity or a JSON escape: in
     # http://uat.acme.test;@evil.test/ the host is evil.test. Other entities (&amp;) are
-    # stepped over whole; the look stops only where a URL's authority ends (space, /, ?, #,
-    # a double quote, <, >, a backtick, a backslash), so a later address in the text
-    # (admin@acme.test) doesn't count; possessive, so linear.
+    # stepped over whole, and so are a tab, LF or CR, which URL parsers drop; the look stops
+    # only where a URL's authority ends (a space, /, ?, #, a double quote, <, >, a backtick,
+    # a backslash), so a later address in the text (admin@acme.test) doesn't count;
+    # possessive, so linear.
     return (rf"(?<![a-z0-9+.-]){re.escape(url.scheme)}://{spelled}{tail}"
             r"(?!(?-i:[^\x00-\x7f]))"
-            rf"(?!(?:[^\s/?#@\"<>`\\&]|(?!{AT})&#?[0-9a-z]*+;?)*+(?:@|{AT}))")
+            rf"(?!(?:[^\s/?#@\"<>`\\&]|[\t\n\r]|(?!{AT})&#?[0-9a-z]*+;?)*+(?:@|{AT}))")
 
 
-def _ipv6_pattern(address: ipaddress.IPv6Address) -> str:
+def _ipv6_pattern(address: ipaddress.IPv6Address, *last32: str) -> str:
     """Every way to write `address`: groups zero-padded or not, any run of zeros as `::`, and
-    the last 32 bits as a dotted IPv4 tail."""
-    groups = [int(address) >> (112 - 16 * i) & 0xFFFF for i in range(8)]
+    the last 32 bits as a dotted IPv4 tail. `last32`, when given, is three patterns that stand
+    for those bits instead: the seventh group, the eighth, and the dotted tail."""
+    groups: list = [int(address) >> (112 - 16 * i) & 0xFFFF for i in range(8)]
+    if last32:
+        groups[6:] = last32[:2]  # a pattern is never a zero group, so `::` never covers it
 
-    def group(value: int) -> str:
+    def group(value) -> str:
+        if isinstance(value, str):
+            return f"(?:{value})"
         return "0{1,4}" if value == 0 else f"0{{0,{4 - len(f'{value:x}')}}}{value:x}"
 
     def atoms(part: list[int]) -> list[str]:
@@ -505,7 +545,8 @@ def _ipv6_pattern(address: ipaddress.IPv6Address) -> str:
                     found.append(atoms(part[:start]) + ["::"] + atoms(part[end:]))
         return found
 
-    quad = r"\.".join(f"0*{octet}" for octet in address.packed[12:])
+    quad = f"(?:{last32[2]})" if last32 else \
+        r"\.".join(f"0*{octet}" for octet in address.packed[12:])
     spellings = compressed(groups) + [head + ([] if head[-1] == "::" else [":"]) + [quad]
                                       for head in compressed(groups[:6])]
     # The spellings share their prefixes in one tree, so a hostile run of zeros and colons
