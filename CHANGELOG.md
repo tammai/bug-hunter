@@ -25,6 +25,9 @@
 
 ### Fixed
 
+- **The proxy's path check sees more spellings, refuses less and says why** ([change](docs/sdlc/changes/2026-12-19-l-q3-replay-departure-leftovers.md)). A `%` that only NFKC produces (`%ef%bc%85` is `％`, Latin-1 `%b2` is `²`) is decoded again, and so is a `%u` escape's low byte. A run of two or more dots counts as a segment unless a letter, digit, `_`, `-` or `~` touches it, so slash lookalikes and the Yen and Won signs end it. A single-dot segment (`/a/./b`, `/x/.;v=1`) now passes, and a `%uXXXX` escape is decoded the way IIS does it and then checked, so `%u0041` passes while `%u002e%u002e` is still refused. A refused path's 400 and its log entry name the reason.
+- **`drafts.py check` refuses a draft holding a `BH_DRAFT_END` line.** Such a line ends the hunter's heredoc early; the check drops the cut draft, but can't undo what the hunter's shell already ran.
+- **The leak scan decodes a draft once for both targets**, and a reference-mode `finding_v1.py write` renders the draft once.
 - **The proxy refuses every spelling of a dot segment** ([change](docs/sdlc/changes/2026-11-22-m-replay-departure-tickets.md)). That covers:
   - repeated percent-encoding (`%252e%252e`);
   - `;`, `?` or `#` after the dots;

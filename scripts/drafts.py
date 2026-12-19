@@ -6,6 +6,7 @@ import ipaddress
 import re
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -176,6 +177,11 @@ def problems(text: str) -> list[str]:
             sum(line.strip() == "BH_TEST_END" for line in steps) != 1:
         found.append("## Steps to reproduce: the test's heredoc needs exactly one BH_TEST_END "
                      "line, its last")
+    # The hunter writes a finding-v1 draft through a heredoc ending at this line: one inside
+    # the draft would end it early and run the rest as commands.
+    if any(line.strip() == "BH_DRAFT_END" for line in lines):
+        found.append("a line equal to BH_DRAFT_END would end the hunter's heredoc early; "
+                     "reword it")
     return found
 
 
@@ -191,47 +197,63 @@ def _home_problems(text: str) -> list[str]:
     return []
 
 
-def _live_problems(text: str, target: dict, variable: str = "BASE",
-                   replay: bool = False) -> list[str]:
-    """Ways a live draft would leak the target's host or a login into a public issue."""
-    found = leaks(text, target, variable, replay)
+def _live_problems(text: str, targets: list[tuple[dict, str]], replay: bool = False) -> list[str]:
+    """Ways a live draft would leak a target's host or a login into a public issue."""
+    found = []
     setup = next((line for line in text.splitlines()
                   if line.strip().lower().startswith("set before running:")), None)
-    if setup is None or not re.search(rf"\b{variable}\b", setup):
-        found.append(f"missing a 'Set before running:' line naming {variable}")
+    for (_, variable), leaked in zip(targets, every_leak(text, targets, replay), strict=True):
+        found += leaked
+        if setup is None or not re.search(rf"\b{variable}\b", setup):
+            found.append(f"missing a 'Set before running:' line naming {variable}")
     return found
 
 
 def leaks(text: str, target: dict, variable: str = "BASE", replay: bool = False) -> list[str]:
     """The target's host, the proxy's account header or a login in `text`, never echoed."""
+    return every_leak(text, [(target, variable)], replay)[0]
+
+
+def every_leak(text: str, targets: Sequence[tuple[dict, str]],
+               replay: bool = False) -> list[list[str]]:
+    """`leaks` for each (target, its variable), in order, decoding `text` once for all."""
     # An HTTP-replay draft (a reference run) logs in through ACCEPT_ACCOUNT_<NAME>, not curl.
     def login(name: str) -> str:
         return f"ACCEPT_ACCOUNT_{name}" if replay else f'-H "${name}_AUTH"'
     from live_proxy import LOCAL_HOSTS  # live_proxy imports this module
 
-    found = []
+    if not targets:
+        return []
+    every = []
     # Every check runs on every decoded spelling, so no encoding layer hides a value.
-    spellings = _spellings(text)
-    patterns = _host_patterns(urlsplit(target["url"]), LOCAL_HOSTS)
-    if any(re.search(p, t, re.I) for p in patterns for t in spellings):
-        whose = "target's" if variable == "BASE" else "reference's"
-        found.append(f"names the {whose} host: write \"${variable}\" instead")
-    if any("x-bug-hunter-account" in t.lower() for t in spellings):
-        found.append(f"writes the proxy's account header: write {login('<ACCOUNT>')} instead")
-    # The placeholders drafts are told to write, of every account, exactly as written
-    # ($ADMIN7_AUTH, ACCEPT_ACCOUNT_ADMIN7): one whose login is another account's name, or its
-    # own upper-cased, must not make them a login. Case-sensitive and with the `$`, so a field
-    # or cookie named like one (user_auth=…, USER_AUTH=…) keeps the context of its value.
-    names = "|".join(re.escape(n.upper()) for n in target["accounts"])
-    if names:
-        placeholder = re.compile(rf"\$\{{?(?:{names})_AUTH(?![\w-])"
-                                 rf"|(?<![\w-])ACCEPT_ACCOUNT_(?:{names})(?![\w-])")
-        spellings = {placeholder.sub(" ", t) for t in spellings}
-    for name, headers in target["accounts"].items():
-        if any(_holds_login(t, name, headers, target["url"]) for t in spellings):
-            found.append(f"holds a login value of account {name}: "
-                         f"write {login(name.upper())} instead")
-    return found
+    decoded = _spellings(text)
+    header = any("x-bug-hunter-account" in t.lower() for t in decoded)
+    for target, variable in targets:
+        found = []
+        every.append(found)
+        patterns = _host_patterns(urlsplit(target["url"]), LOCAL_HOSTS)
+        if any(re.search(p, t, re.I) for p in patterns for t in decoded):
+            whose = "target's" if variable == "BASE" else "reference's"
+            found.append(f"names the {whose} host: write \"${variable}\" instead")
+        if header:
+            found.append(f"writes the proxy's account header: write {login('<ACCOUNT>')} instead")
+            header = False
+        # The placeholders drafts are told to write, of every account, exactly as written
+        # ($ADMIN7_AUTH, ACCEPT_ACCOUNT_ADMIN7): one whose login is another account's name, or
+        # its own upper-cased, must not make them a login. Case-sensitive and with the `$`, so
+        # a field or cookie named like one (user_auth=…, USER_AUTH=…) keeps the context of its
+        # value.
+        spellings = decoded
+        names = "|".join(re.escape(n.upper()) for n in target["accounts"])
+        if names:
+            placeholder = re.compile(rf"\$\{{?(?:{names})_AUTH(?![\w-])"
+                                     rf"|(?<![\w-])ACCEPT_ACCOUNT_(?:{names})(?![\w-])")
+            spellings = {placeholder.sub(" ", t) for t in decoded}
+        for name, headers in target["accounts"].items():
+            if any(_holds_login(t, name, headers, target["url"]) for t in spellings):
+                found.append(f"holds a login value of account {name}: "
+                             f"write {login(name.upper())} instead")
+    return every
 
 
 # A login piece shaped like a word ("member", "admin1"): prose is full of these, so one only
@@ -725,11 +747,10 @@ def _main(argv: list[str] | None = None) -> int:
 
         try:
             replay = bool(args.reference)
-            found += _live_problems(text, load_target(args.repo or ".", args.target),
-                                    replay=replay)
+            targets = [(load_target(args.repo or ".", args.target), "BASE")]
             if args.reference:
-                found += _live_problems(text, load_target(args.repo or ".", args.reference),
-                                        "REF_BASE", replay)
+                targets.append((load_target(args.repo or ".", args.reference), "REF_BASE"))
+            found += _live_problems(text, targets, replay)
         except BadTarget as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1

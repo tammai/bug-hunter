@@ -43,12 +43,30 @@ BESIDE_ANOTHER = {"accept", "accept-encoding", "accept-language", "authorization
                   "sec-gpc", "user-agent", "x-csrf-token", "x-requested-with", "x-xsrf-token"}
 BROWSER_FAMILIES = ("sec-fetch-", "sec-ch-", "sec-websocket-")
 MAX_DECODES = 10
-# A segment whose name, up to `;`, `?` or `#`, is only dots and whitespace.
-DOT_SEGMENT = re.compile(r"(?:^|[/\\])\.[.\s]*(?:[;?#/\\]|$)")
-# IIS-style `%u002e`; NUL; and bytes that start only overlong or out-of-range UTF-8 (C0, C1,
-# F5-FF, E0 80-9F, F0 80-8F), which a lenient decoder reads as `.` or `/` (`%c0%ae`).
+# A whole run of dots and whitespace holding two or more dots that no name character touches
+# on either side: a server that trims trailing dots and spaces reads `...` or `.. ` as `..`,
+# and whatever ends the run (`/`, `;`, `?`, a Yen sign or a division slash that a best-fit
+# decoder reads as `\` or `/`) may be a separator to some server. Refused unless shown to be a
+# name. The run is matched whole, so `wait...` or `.. a` stays a name.
+DOT_SEGMENT = re.compile(r"(?<![\w~.\s-])\s*+\.\s*+\.[.\s]*+(?![\w~-])")
+# NUL; a surrogate `%u` escape; and bytes that start only overlong or out-of-range UTF-8 (C0,
+# C1, F5-FF, E0 80-9F, F0 80-8F), which a lenient decoder reads as `.` or `/` (`%c0%ae`).
 UNSAFE_BYTES = re.compile(
-    rb"%u[0-9a-f]{4}|\x00|[\xc0\xc1\xf5-\xff]|\xe0[\x80-\x9f]|\xf0[\x80-\x8f]", re.I)
+    rb"%u[d][89a-f][0-9a-f]{2}|\x00|[\xc0\xc1\xf5-\xff]|\xe0[\x80-\x9f]|\xf0[\x80-\x8f]",
+    re.I)
+# IIS decodes `%u002e` to the character it names; other decoders keep only its low byte.
+U_ESCAPE = re.compile(rb"%u([0-9a-f]{4})", re.I)
+# Each spelling has up to five successors, so independent encodings side by side multiply;
+# real paths settle in a handful.
+MAX_PATH_SPELLINGS = 64
+DOT_REASON = ("two or more dots that no letter, digit, _, - or ~ touches (.., ..., ..;) can "
+              "climb out of the target's base path; a single dot is fine")
+DEEP_REASON = (f"the path is still encoded after {MAX_DECODES} rounds of decoding; send it "
+               "decoded further")
+SPELLINGS_REASON = (f"the path decodes into more than {MAX_PATH_SPELLINGS} different spellings; "
+                    "use one encoding")
+BYTES_REASON = ("the path holds a byte or escape a lenient decoder reads as a dot or slash "
+                "(NUL, overlong UTF-8, a surrogate %u)")
 MAX_BODY = 50 * 1024 * 1024
 HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
 # Drafts write an account as "$<NAME>_AUTH", so its name must be a shell variable name.
@@ -267,26 +285,45 @@ def _place(target: dict) -> tuple:
     return url.scheme, "loopback" if host in LOCAL_HOSTS else host, port
 
 
-def _leaves_base(path: str) -> bool:
-    """Whether a request path could climb out of the target's base path, however decoded."""
-    # A target or front end may decode more than once (`%252e%252e` is `..`), end a segment's
-    # name at `;`, `?` or `#` (`..;/`), or trim trailing dots and spaces (`.../`, `.. /`).
+def _leaves_base(path: str) -> str | None:
+    """Why a request path could climb out of the target's base path, however decoded; or None."""
+    # A target or front end may decode more than once (`%252e%252e` is `..`), decode `%u002e`,
+    # read bytes as UTF-8 or Latin-1 and normalize to NFKC before decoding again (`％2e`,
+    # `%²e`), end a segment's name at `;`, `?` or `#` (`..;/`), or trim trailing dots and
+    # spaces (`.../`, `.. /`): every spelling is checked, in a fixed order so the reason a
+    # refusal names is the same in every run.
     if not path.startswith("/"):
-        return True
+        return "only paths on the target, like /api/orders, are allowed"
     # Bytes, not text: decoded to text, an overlong `%e0%80%ae` would become U+FFFD and pass.
-    current = path.split("?", 1)[0].encode("utf-8", "surrogateescape")
+    seen = frontier = {path.split("?", 1)[0].encode("utf-8", "surrogateescape")}
     for _ in range(MAX_DECODES):
-        if UNSAFE_BYTES.search(current):
-            return True
-        # NFKC: a fullwidth `．` is a dot to a server that normalizes.
-        text = unicodedata.normalize("NFKC", current.decode("utf-8", "replace"))
-        if DOT_SEGMENT.search(text):
-            return True
-        decoded = unquote_to_bytes(current)
-        if decoded == current:
-            return False
-        current = decoded
-    return True  # still changing: encoded deeper than any real path
+        found = set()
+        for current in sorted(frontier):
+            if UNSAFE_BYTES.search(current):
+                return BYTES_REASON
+            found |= {unquote_to_bytes(current),
+                      U_ESCAPE.sub(lambda m: chr(int(m[1], 16)).encode("utf-8"), current),
+                      U_ESCAPE.sub(lambda m: bytes([int(m[1], 16) & 0xFF]), current)}
+            for codec in ("utf-8", "latin-1"):
+                try:
+                    text = current.decode(codec)
+                except UnicodeDecodeError:
+                    text = current.decode(codec, "replace")
+                # NFKC: a fullwidth `．` is a dot to a server that normalizes. Dots are read
+                # as UTF-8 only: Latin-1 turns a letter's last byte into a symbol (`é..` into
+                # `Ã©..`); it only supplies the child NFKC makes, read as UTF-8 next round.
+                normal = unicodedata.normalize("NFKC", text)
+                if codec == "utf-8" and DOT_SEGMENT.search(normal):
+                    return DOT_REASON
+                if normal != text:
+                    found.add(normal.encode("utf-8"))
+        frontier = found - seen
+        if not frontier:
+            return None
+        seen = seen | frontier
+        if len(seen) > MAX_PATH_SPELLINGS:
+            return SPELLINGS_REASON
+    return DEEP_REASON  # still changing: encoded deeper than any real path
 
 
 def _forms(value: str) -> set[str]:
@@ -571,10 +608,12 @@ def _handler(target: dict, log: Path, budget: int, rate: float, seen: list, prox
                     return self._refuse(400, "absolute URL to another origin",
                                         "only paths on the target, like /api/orders, are "
                                         "allowed")
-                self.path = (url.path or "/") + (f"?{url.query}" if url.query else "")
-            if _leaves_base(self.path):
+                # A leading `//` collapsed as http.server does for an origin-form path, so a
+                # later urlsplit never reads `//[x` as a host.
+                self.path = "/" + url.path.lstrip("/") + (f"?{url.query}" if url.query else "")
+            if reason := _leaves_base(self.path):
                 self.close_connection = True
-                return self._reply(400, "only paths on the target, like /api/orders, are allowed")
+                return self._refuse(400, reason, reason)
             if "chunked" in self.headers.get("Transfer-Encoding", "").lower():
                 self.close_connection = True
                 return self._reply(411, "send a Content-Length body, not chunked")

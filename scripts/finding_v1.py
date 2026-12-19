@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from drafts import cut_whole, fenced, heading, leaks, oracle_problems, sections
+from drafts import cut_whole, every_leak, fenced, heading, oracle_problems, sections
 from live_proxy import REFUSED_HEADER
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "contracts" / "v1"))
@@ -247,7 +247,7 @@ def render(text: str, results: dict | None = None) -> str:
     return "\n".join(lines[:start] + block + lines[end:])
 
 
-def finding(text: str) -> dict:
+def finding(text: str, results: dict | None = None) -> dict:
     """The finding for a draft, numbered BH-0001 until `write` gives it its number."""
     title = next((line for line in text.splitlines() if line.strip()), "")
     if not title.startswith("# ") or not title[2:].strip():
@@ -287,7 +287,7 @@ def finding(text: str) -> dict:
         "route": "sdlc",
         "verified_by": {"agent": "repro-verifier", "result": "reproduced"},
         "title": title[2:].strip(),
-        "draft": render(text),
+        "draft": render(text, results),
     }
 
 
@@ -578,8 +578,8 @@ def with_reference(record: dict, text: str, oracle: Path | None,
                        defect=bool(DEFECT.search(header)), departure=departure,
                        alone=record["class"])
     fresh = dict(zip(SIDES, results, strict=True))
-    # The draft shows the results the class came from, not the hunter's earlier run.
-    return {**record, **verdict, "draft": render(text, fresh),
+    # The record's draft must already be rendered from `results`, not the hunter's run.
+    return {**record, **verdict,
             "observed": {side: _observed_text(r) for side, r in fresh.items()}}
 
 
@@ -598,7 +598,7 @@ def load_result(path: Path, flag: str) -> dict:
 def classified(text: str, oracle: Path | None = None,
                results: tuple[dict, dict] | None = None) -> dict:
     """The draft's finding, classified by the spec and, given both results, the reference."""
-    record = finding(text)
+    record = finding(text, None if results is None else dict(zip(SIDES, results, strict=True)))
     if oracle is not None:
         record = classify_by_oracle(record, text, oracle)
     if results is not None:
@@ -630,15 +630,15 @@ def write(repo: str, out: Path, draft: Path, oracle: Path | None = None,
     # Only an HTTP repro's observed text comes from the targets; a cli draft's is the
     # hunter's own What happens, which the draft scan below covers.
     echoed = "\n".join(record["observed"].values()) if results is not None else ""
-    for target, variable in targets:
-        found = leaks(echoed, target, variable, replay=True)
-        if found:
+    pairs = zip(every_leak(echoed, targets, replay=True),
+                every_leak(record["draft"], targets, replay=True), strict=True)
+    for in_echo, in_draft in pairs:
+        if in_echo:
             # A target's own text, so nothing to rewrite: say what slipped through.
-            raise BadDraft(f"the finding {found[0].split(':')[0]}: a target echoed it past "
+            raise BadDraft(f"the finding {in_echo[0].split(':')[0]}: a target echoed it past "
                            "the proxy's masking")
-        found = leaks(record["draft"], target, variable, replay=True)
-        if found:
-            raise BadDraft(f"the finding's draft {found[0]}")
+        if in_draft:
+            raise BadDraft(f"the finding's draft {in_draft[0]}")
     problems = [m for s, m in contracts.check_finding(record) if s != "warning"]
     if problems:
         raise BadDraft(f"not a valid finding-v1: {problems[0]}")
@@ -700,7 +700,8 @@ def _main(argv: list[str] | None = None) -> int:
                 results = (load_result(args.rebuild, "--rebuild"),
                            load_result(args.reference, "--reference"))
         if args.command == "render":
-            # The same checks as write, so a draft write would refuse never reaches a verifier.
+            # The checks write makes and more (the hunter's Observed block, which write
+            # replaces), so a draft write would refuse never reaches a verifier.
             text = finding(args.draft.read_text(encoding="utf-8"))["draft"]
             args.draft.write_text(text, encoding="utf-8", newline="")
         elif args.command == "departures":
