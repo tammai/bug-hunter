@@ -326,16 +326,18 @@ def _hunted(name: str, tracked: set[str]) -> bool:
 
 def build(repo: str, spec: Path, live: bool = False) -> dict:
     """The spec's features as parts; with `live`, only those whose files define routes."""
-    # Normalised but unresolved, so a link is seen rather than followed: a spec folder inside
+    # Absolute but unresolved, so a link is seen rather than followed: a spec folder inside
     # the repo (or a folder above it there) committed as a link would read files from outside.
     # Each link's parent is resolved, not compared as text, so a path spelled another way (an
-    # 8.3 short name, a link above the repo) can't make it look outside the repo.
+    # 8.3 short name, a link above the repo) can't make it look outside the repo. `..` is kept
+    # as written, not collapsed: the OS reads link/.. from the link's target.
     repo_real = Path(repo).resolve()
-    spec_abs = Path(os.path.abspath(spec))
+    spec_abs = spec if spec.is_absolute() else Path.cwd() / spec
     for folder in (*reversed(spec_abs.parents), spec_abs):
         if (os.path.islink(folder) or os.path.isjunction(folder)) \
                 and folder.parent.resolve().is_relative_to(repo_real):
-            raise BadOracle(f"{spec} is a link inside the repo; name the folder it points to")
+            raise BadOracle(f"{spec} is, or lies under, a link inside the repo; name the "
+                            "folder it points to")
     criteria = load_lock(spec)
     listed = scope._tracked_files(repo)
     if listed is None:

@@ -8,13 +8,16 @@
 - [ ] Oracle review tickets, from docs/sdlc/changes/2026-12-17-l-q1-oracle-leftovers.md: 2026-12-17-l-q1-oracle-leftovers (2026-12-18)
   - R3-1 (unconfirmed): `oracle._identity` keys stories by `(st_dev, st_ino)`, so a file system that reports `st_ino == 0` (some Windows and network ones) folds every story into the first; fall back to the path when `st_ino` is 0;
   - `drafts.sections` splits with `splitlines()` but `finding_v1._headings` with `split("\n")`, so a `\r` or `\x0b` line break can leave a section `render` can't place (now a `BadDraft`, not a traceback);
-- [ ] Leak scan and masker tickets, from the review of docs/sdlc/changes/2026-11-22-m-leak-scan-limits.md (C4-6, C4-8/S-7, trailing dots and S-5 are done there): 2026-11-22-m-leak-scan-limits (2026-11-22)
-  - a response body cut before masking (SR1-5); sibling readers of repo files without the folder-link guard (SR1-6, L3); `..` in a spec path (SR1-7);
-  - placeholders of other accounts, and a non-word login equal to the account name, refused (C3 CR4-3); a newline after "is:" ends the login look (CR4-5);
-  - the non-session cookie rule's residual cases (L-3, SR2-5); a `news://` scheme and a comma after is/was (L-4); `password="" member` with no value key;
-  - browser's `startswith("at ")` stack filter;
-  - a 9-group IPv6 followed by another port (SR3-5); `::` and 127/8 beyond 127.0.0.1 as loopback (SR4-3); some ordinary links masked, not routed (SR4-4); tab, LF or CR end the userinfo look (SR4-5);
-  - unquoted HTML attributes between a login's name and value.
+- [ ] Leak scan and masker tickets, from the review of docs/sdlc/changes/2026-11-22-m-leak-scan-limits.md (C4-6, C4-8/S-7, trailing dots and S-5 are done there; the rest but these in docs/sdlc/changes/2026-12-19-l-q2-leak-scan-tickets.md): 2026-11-22-m-leak-scan-limits (2026-11-22)
+  - the non-session cookie rule's residual cases (L-3, SR2-5); a comma after is/was (L-4);
+  - a 9-group IPv6 followed by another port (SR3-5); some ordinary links masked, not routed (SR4-4);
+  - their review reports are gone: each needs the text that goes wrong before it can be fixed.
+- [ ] Leak scan tickets from the review of docs/sdlc/changes/2026-12-19-l-q2-leak-scan-tickets.md: 2026-12-19-l-q2-leak-scan-tickets (2026-12-19)
+  - `_holds_login` excludes the checked account's own `<NAME>_AUTH` in any case and without `$`, so `member_auth=sunflower` is missed for account `member` (SR2-2, C2-1); the `Set before running:` line's `<NAME>_AUTH` still refuses an account whose login is its own upper-cased name (SR2-3, owner's call);
+  - `browser.FRAME` is cubic within its 300-character cap and misreads `at 12/19/2026 10:30:45` and eval frames (SR2-4, C2-3);
+  - logins missed: a boolean attribute (`required`) between name and value, an HTML tag after "is:", `is:\n1. member` (SR2-5); a JSON-escaped empty pair is crossed (C2-2);
+  - the masker misses short loopback forms after double-encoded or `\U` escapes (SR2-6; needs decoding in the masker); octal loopback `0177.0.0.1` (SR1-9); `\v`, `\f` in the userinfo look (SR1-8);
+  - `secrets_scan._text` reads through a linked folder (SR1-7, unconfirmed); a HEAD reply's raw `Content-Length` (SR1-10); `127.0.0.2` targets get no loopback alias in `LOCAL_HOSTS` (C7, unconfirmed); a drive-relative Windows spec path (C9, unconfirmed).
 - [ ] Left from the Part 3/5 tickets and their review, in docs/sdlc/changes/2026-11-22-m-replay-departure-tickets.md's Review: 2026-11-22-m-replay-departure-tickets (2026-11-22)
   - the hunter writes its draft through a quoted heredoc (S2-6); needs a `drafts.py` check or a Write tool for the hunter;
   - dedupe the target-independent draft checks in `drafts.leaks` (CR-12);

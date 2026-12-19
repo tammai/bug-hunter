@@ -626,6 +626,11 @@ def _handler(target: dict, log: Path, budget: int, rate: float, seen: list, prox
                              forwarded=True)
                 return self._reply(502, "the target sent a compressed body although asked "
                                         "not to, so it can't be checked for logins")
+            if len(data) > MAX_BODY:
+                self._record(account, 502, body, note="target response over the size limit",
+                             forwarded=True)
+                return self._reply(502, "the target's response is over the proxy's size "
+                                        "limit, so it can't be checked for logins")
             self._record(account, response.status, body, note=note, forwarded=True)
             # Built under the lock that swaps accounts in, so it knows every value sent so far.
             with lock:
@@ -666,7 +671,9 @@ def _handler(target: dict, log: Path, budget: int, rate: float, seen: list, prox
                 upstream.request(self.command, base.path + self.path, body=body or None,
                                  headers=headers)
                 response = upstream.getresponse()
-                return response, response.read(MAX_BODY + 1)[:MAX_BODY]
+                # One byte past the cap tells an over-size body apart; it is refused whole,
+                # since a cut could leave the start of a host or login the masker can't see.
+                return response, response.read(MAX_BODY + 1)
             finally:
                 upstream.close()
 

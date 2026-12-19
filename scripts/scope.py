@@ -277,6 +277,8 @@ def _depends_on(root: Path, tracked: set[str], folder: PurePosixPath, package: s
         manifest = (candidate / "package.json").as_posix().removeprefix("./")
         if manifest not in tracked:
             continue
+        if _linked(root, root / manifest):
+            return False  # it could point out of the repo
         try:
             data = json.loads((root / manifest).read_text(encoding="utf-8"))
         except (OSError, UnicodeDecodeError, json.JSONDecodeError):
