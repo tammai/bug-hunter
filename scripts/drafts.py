@@ -24,7 +24,13 @@ DRAFT_NAME = re.compile(r"^(\d+)\.md$")
 # Userinfo runs to the last @ before the path: a password may hold an un-escaped @.
 URL_ORIGIN = re.compile(r"^[a-z][a-z0-9+.-]*://(?:[^/]*@)?([^/:@]+)(?::\d+)?/(.+)$", re.I)
 SCP_ORIGIN = re.compile(r"^(?:[^@/]*@)?([^/:]+):(?!/)(.+)$")
-GIT_REMOTE_WORD = re.compile(r"\S*(?:://|@)\S*")
+# A scheme URL can hold spaces, so it runs to git's `: ` before the reason, or the line's end.
+GIT_REMOTE_WORD = re.compile(r"\S*://.*?(?=: |$)|\S*@\S*")
+# curl, ssh and git name the host bare in their reasons, configured or not.
+GIT_HOST_REASON = re.compile(r"((?:resolve (?:host|proxy|hostname)|connect to(?: host)?|"
+                             r"look up(?=\s+\S+ \(port)):?\s+)\S+", re.I)
+# What follows is the server's own text.
+GIT_SERVER_TEXT = re.compile(r"^(remote:|.*?remote error:).*", re.I)
 REMOTE_HOST = re.compile(r"^[a-z][a-z0-9+.-]*://(?:[^/]*@)?(\[[^\]/]*\]|[^/:@]+)|"
                          r"^(?:[^@/]*@)?([^/:]{2,}):", re.I)
 # The config keys whose values or names hold the URLs git may print a host of.
@@ -82,18 +88,26 @@ def _git_error(stderr: str, remotes: str) -> str:
     `remotes` is `git config --get-regexp REMOTE_CONFIG`'s output for the repo git ran in.
     """
     lines = [line.strip() for line in stderr.splitlines() if line.strip()]
-    line = next((line for line in lines if line.startswith(("fatal:", "error:"))),
-                lines[0] if lines else "no message")
+    # git's `fatal:` line says why it gave up; earlier `error:` and `ssh:` lines are curl's and
+    # ssh's details, which name the host.
+    line = next((line for prefix in ("fatal:", "error:") for line in lines
+                 if line.startswith(prefix)),
+                next((line for line in lines if not line.lower().startswith("remote:")),
+                     "no message"))
+    line = GIT_SERVER_TEXT.sub(r"\1 <server text>", line)
     # git hides a URL's user info but not a token in its query or path, and it quotes URLs and
     # paths alike. A quote inside the URL breaks pairing, so all from the first quote goes; the
     # text after the last one stays only when it follows a closing quote and isn't `: ` and
     # curl's or ssh's reason, which names the host again.
-    head, quote, rest = line.partition("'")
-    if quote:
-        tail = rest.rpartition("'")[2]
-        keep = tail if tail[:1] in ("", " ") and ": " not in tail else ""
-        line = f"{head}<remote>{keep}"
+    start = min((i for i in (line.find("'"), line.find('"')) if i >= 0), default=-1)
+    if start >= 0:
+        rest = line[start + 1:]
+        close = max(rest.rfind("'"), rest.rfind('"'))
+        tail = rest[close + 1:]
+        keep = tail if close >= 0 and tail[:1] in ("", " ") and ": " not in tail else ""
+        line = f"{line[:start]}<remote>{keep}"
     line = GIT_REMOTE_WORD.sub("<remote>", line)
+    line = GIT_HOST_REASON.sub(r"\1<remote>", line)
     # git prints a host bare in some errors (`unable to look up h (port 9418)`), and rewrites
     # URLs but not their hosts, so the configured remotes' hosts are masked wherever they are.
     hosts = set()
