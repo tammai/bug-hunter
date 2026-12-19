@@ -312,16 +312,14 @@ SEGMENT_END = r"(?=[_-]|(?<=[a-z0-9])[A-Z]|[^\w-]|\Z)"
 
 def _holds_login(text: str, headers: dict, url: str) -> bool:
     """Whether `text` holds one of these login headers' values, or a part one could echo."""
-    from live_proxy import _forms, _pieces  # live_proxy imports this module
+    from live_proxy import _cookies, _forms, _pieces  # live_proxy imports this module
 
     # Every form the proxy masks: as sent, JSON-escaped, percent-encoded, HTML entities and a
     # Basic login decoded; forms under 6 characters would match ordinary words.
     pieces = _pieces({"url": url, "accounts": {"_": headers}})
     # A word-shaped value of a cookie that isn't a session or auth cookie (device=desktop)
     # holds no secret on its own: it counts only as a credential, like a word login.
-    cookies = [(c.partition("=")[0], c.partition("=")[2].strip())
-               for h, v in headers.items() if h.lower() == "cookie" for c in v.split(";")
-               if "=" in c]
+    cookies = [c for h, v in headers.items() if h.lower() == "cookie" for c in _cookies(v)]
     # Word-shaped: up to one rare pair (desktop's "kt"), where a random value has several.
     plain = {v for n, v in cookies if not SESSION_LIKE.search(n) and WORDLIKE.fullmatch(v)
              and len(v) <= WORDLIKE_MAX and _rare_pairs(v) <= 1}
@@ -504,7 +502,7 @@ def _octets(address) -> str:
 def _ip_spellings(address) -> list[tuple[str, str]]:
     """Every way to write an IP address, each with where it ends when no port follows: IPv4
     zero-padded and as an IPv4-mapped IPv6 address; IPv6 in any spelling, bracketed (with a
-    zone) or not."""
+    zone) or not, and each spelling no longer address can follow with any port after it."""
     if address.version == 4:
         # A leading 0* starts only at a run's first zero, so a long run of zeros stays linear.
         # 0.0.0.0 needs SHORT_START, or it matches inside 10.0.0.0.0.
@@ -512,7 +510,10 @@ def _ip_spellings(address) -> list[tuple[str, str]]:
         found = [(guard + _octets(address), "(?![0-9])")]
         return found + _ip_spellings(ipaddress.IPv6Address(f"::ffff:{address}"))
     tree = _ipv6_pattern(address)
-    return [(rf"\[{tree}{ZONE}\]", ""), (tree, V6_END)]
+    # A spelling no longer address can follow (_ipv6_pattern's `closed`) followed by ":" and a
+    # digit is the address and a port, whatever the port (2001:db8:0:0:0:0:0:1:8080).
+    return [(rf"\[{tree}{ZONE}\]", ""), (tree, V6_END),
+            (_ipv6_pattern(address, closed=True), "(?=:[0-9])")]
 
 
 def _loopback_net() -> list[str]:
@@ -556,11 +557,12 @@ def _host_patterns(url, local_hosts: set[str]) -> list[str]:
     # proxy's own listener at 127.0.0.1:50003, 10.0.0.12) isn't the target.
     host, port = _host(url), url.port
     effective = port or DEFAULT_PORTS.get(url.scheme)
-    # A URL's host position, with any user@. The scheme run is matched whole from its start
-    # and its end checked, so a long run stays linear and scheme characters glued before it
-    # (git+http://, ...http://, -http://, an undecoded \057) never hide the URL.
+    # A URL's host position, with any user@; the slashes may be JSON-escaped. The scheme run
+    # is matched whole from its start and its end checked, so a long run stays linear and
+    # scheme characters glued before it (git+http://, ...http://, -http://, an undecoded \057)
+    # never hide the URL.
     def at(ends: str = "") -> str:
-        return rf"(?<![a-z0-9+.-])[a-z0-9+.-]++{ends}://(?:[^\s/@]*@)?"
+        return rf"(?<![a-z0-9+.-])[a-z0-9+.-]++{ends}:(?:\\?/){{2}}(?:[^\s/@]*@)?"
     scheme = at()
     if _local(host, local_hosts):
         # Any loopback spelling with exactly the target's port, the scheme's default when the
@@ -623,15 +625,20 @@ def _link_pattern(url, local_hosts: set[str]) -> str:
     # some URL parser drops or keeps in the authority; the look stops only where a URL's
     # authority ends (a space, /, ?, #, a double quote, <, >, a backtick, a backslash), so a
     # later address in the text (admin@acme.test) doesn't count; possessive, so linear.
-    return (rf"(?<![a-z0-9+.-]){re.escape(url.scheme)}://{spelled}{tail}"
+    # The slashes may be JSON-escaped (http:\/\/), and the scheme left out (//host, as HTML
+    # writes it) where nothing a scheme or a path is made of stands before them.
+    return (rf"(?:(?<![a-z0-9+.-]){re.escape(url.scheme)}:|(?<![\w:/\\.+-]))(?:\\?/){{2}}"
+            rf"{spelled}{tail}"
             r"(?!(?-i:[^\x00-\x7f]))"
             rf"(?!(?:[^ /?#@\"<>`\\&]|(?!{AT})&#?[0-9a-z]*+;?)*+(?:@|{AT}))")
 
 
-def _ipv6_pattern(address: ipaddress.IPv6Address, *last32: str) -> str:
+def _ipv6_pattern(address: ipaddress.IPv6Address, *last32: str, closed: bool = False) -> str:
     """Every way to write `address`: groups zero-padded or not, any run of zeros as `::`, and
     the last 32 bits as a dotted IPv4 tail. `last32`, when given, is three patterns that stand
-    for those bits instead: the seventh group, the eighth, and the dotted tail."""
+    for those bits instead: the seventh group, the eighth, and the dotted tail. `closed` keeps
+    only the spellings no longer address can follow: all eight groups, seven and a `::`, a
+    trailing `::`, or the dotted tail."""
     groups: list = [int(address) >> (112 - 16 * i) & 0xFFFF for i in range(8)]
     if last32:
         groups[6:] = last32[:2]  # a pattern is never a zero group, so `::` never covers it
@@ -654,8 +661,13 @@ def _ipv6_pattern(address: ipaddress.IPv6Address, *last32: str) -> str:
 
     quad = f"(?:{last32[2]})" if last32 else \
         r"\.".join(f"0*{octet}" for octet in address.packed[12:])
-    spellings = compressed(groups) + [head + ([] if head[-1] == "::" else [":"]) + [quad]
-                                      for head in compressed(groups[:6])]
+    hexes = compressed(groups)
+    if closed:  # eight groups written, seven and a `::` that can stand for only one, or a
+        # trailing `::` (no address holds ":::")
+        hexes = [s for s in hexes if s[-1] == "::"
+                 or sum(a not in (":", "::") for a in s) + ("::" in s) == 8]
+    spellings = hexes + [head + ([] if head[-1] == "::" else [":"]) + [quad]
+                         for head in compressed(groups[:6])]
     # The spellings share their prefixes in one tree, so a hostile run of zeros and colons
     # walks one branch per position instead of trying each of about 100 spellings.
     tree: dict = {}

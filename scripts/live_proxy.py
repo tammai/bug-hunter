@@ -372,10 +372,24 @@ def _pieces(target: dict) -> set[str]:
     for headers in _every_login(target):
         for value in headers.values():
             pieces |= {value, value.strip().partition(" ")[2]}
-            pieces |= {cookie.partition("=")[2] for cookie in value.split(";")}
+            pieces |= {v for _, v in _cookies(value)}
     for _, decoded in _basic_passwords([("", h) for h in _every_login(target)]):
         pieces |= {decoded, decoded.partition(":")[2]}
     return {p.strip() for p in pieces}
+
+
+def _cookies(value: str) -> list[tuple[str, str]]:
+    """(name, value) of each cookie in a Cookie header's value, read as servers read it."""
+    found = []
+    for cookie in value.split(";"):
+        if "=" in cookie:
+            name, _, piece = cookie.partition("=")
+            piece = piece.strip()
+            # RFC 6265 allows one pair of double quotes around a value; servers drop them.
+            if len(piece) >= 2 and piece[0] == piece[-1] == '"':
+                piece = piece[1:-1]
+            found.append((name.strip(), piece))
+    return found
 
 
 def _secrets(target: dict) -> list[str]:
@@ -435,8 +449,15 @@ def _masker(target: dict, proxy_url: str, others: tuple = ()):
     address = re.compile("|".join(ordered), re.I)
 
     def place(match: re.Match) -> str:
-        return next((url for i, (_, url) in enumerate(pairs)
-                     if match.group(f"link{i}") is not None), "<target>")
+        i = next((i for i in range(len(pairs)) if match.group(f"link{i}") is not None), None)
+        if i is None:
+            return "<target>"
+        link, url = match.group(f"link{i}"), pairs[i][1]
+        # The listener's URL in the link's own form: protocol-relative, or JSON-escaped.
+        if link[0] in "/\\":
+            url = url[url.index("//"):]
+        slashes = re.match(r"[^/\\]*+(?:\\?/){2}", link)[0]
+        return url.replace("/", "\\/") if "\\" in slashes else url
 
     def mask(data: bytes) -> bytes:
         if secret:
