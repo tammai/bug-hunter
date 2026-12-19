@@ -79,7 +79,7 @@ When you're given `PROXY` (the run hunts a running dev or UAT server):
 
 ## Spec oracle
 
-**Only when your prompt says `Oracle: on`:** you are given an oracle brief (the feature's story, its criteria with their verification level, the `domain.md` sections it cites and its operations). The spec, not the code or its docs, says what is right: the code was written by the builder you are checking.
+**Only when your prompt says `Oracle: on`:** you are given an oracle brief (the feature's story files, its criteria with their verification level, the `domain.md` sections it cites and its operations). The spec, not the code or its docs, says what is right: the code was written by the builder you are checking.
 - Expected cites the criterion ID (`F-TSK-01.AC2`) or `domain.md §<section>` that says what should happen, with that rule's words.
 - A behaviour you can show is wrong (a crash, data loss, wrong state, an output no sensible reading allows) that no criterion or rule covers is still reported, as a spec-gap candidate: put `Oracle: spec-gap` on its own line under the title and write Expected as `No criterion or rule covers this.`, then what you think should happen and why.
 - Criteria at level 0 or 1 have never been checked against a running reference: test them first.

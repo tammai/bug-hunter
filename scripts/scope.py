@@ -244,13 +244,31 @@ def _build(files: list[str], paths: list[str], cap: int | None, focus: bool = Fa
     parts.sort(key=_security_rank if focus else _tooling_only)
     for number, part in enumerate(parts, 1):
         part["id"] = number
+    return _cut(parts, cap, None)
+
+
+def _cut(parts: list[dict], cap: int | None, budget: int | None) -> dict:
+    """The ranked parts `--max`, then `--budget`, keep; `budget.left_out` is the budget's cut."""
     kept = parts if cap is None else parts[:cap]
-    return {
-        "parts": kept,
-        "skipped": parts[len(kept) :],
-        "hunters": len(kept),
-        "est_tokens": len(kept) * TOKENS_PER_HUNTER,
-    }
+    fits = len(kept) if budget is None else budget // WORST_CASE_PER_HUNTER
+    out = {"parts": kept[:fits], "skipped": kept[fits:] + parts[len(kept):],
+           "hunters": len(kept[:fits]), "est_tokens": len(kept[:fits]) * TOKENS_PER_HUNTER}
+    if budget is not None:
+        out["budget"] = {"tokens": budget, "per_hunter": WORST_CASE_PER_HUNTER,
+                         "left_out": len(kept[fits:])}
+    return out
+
+
+def _check_cuts(parser: argparse.ArgumentParser, args: argparse.Namespace) -> bool:
+    """Exit through the parser for `--max` below 1; False, with the error printed, when
+    `--budget` can't start one hunter."""
+    if args.cap is not None and args.cap < 1:
+        parser.error("--max must be 1 or more")
+    if args.budget is not None and args.budget < WORST_CASE_PER_HUNTER:
+        print(f"error: --budget {args.budget} is below one hunter's worst case "
+              f"({WORST_CASE_PER_HUNTER} tokens), so nothing would run", file=sys.stderr)
+        return False
+    return True
 
 
 def _depends_on(root: Path, tracked: set[str], folder: PurePosixPath, package: str) -> bool:
@@ -456,11 +474,7 @@ def _main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.browser and not args.live:
         parser.error("--browser needs --live: a browser hunt reaches a running server")
-    if args.cap is not None and args.cap < 1:
-        parser.error("--max must be 1 or more")
-    if args.budget is not None and args.budget < WORST_CASE_PER_HUNTER:
-        print(f"error: --budget {args.budget} is below one hunter's worst case "
-              f"({WORST_CASE_PER_HUNTER} tokens), so nothing would run", file=sys.stderr)
+    if not _check_cuts(parser, args):
         return 1
 
     try:
@@ -490,7 +504,8 @@ def _main(argv: list[str] | None = None) -> int:
         where = ", ".join(p or "." for p in empty) if paths else args.repo
         print(f"error: no tracked source files under: {where}", file=sys.stderr)
         return 1
-    out = _build(files, paths, None if args.live else args.cap, focus)
+    out = _build(files, paths, None, focus)
+    parts = out["parts"]
     browser_info = None
     if args.live:
         serving = [p for p in out["parts"] if _any_matches(root, p["files"], SERVES_HTTP,
@@ -511,16 +526,8 @@ def _main(argv: list[str] | None = None) -> int:
             return 1
         for number, part in enumerate(serving, 1):
             part["id"] = number
-        kept = serving if args.cap is None else serving[: args.cap]
-        out = {"parts": kept, "skipped": serving[len(kept):], "hunters": len(kept),
-               "est_tokens": len(kept) * TOKENS_PER_HUNTER}
-    if args.budget is not None:
-        fits = args.budget // WORST_CASE_PER_HUNTER
-        kept, left_out = out["parts"][:fits], out["parts"][fits:]
-        out = {"parts": kept, "skipped": left_out + out["skipped"], "hunters": len(kept),
-               "est_tokens": len(kept) * TOKENS_PER_HUNTER,
-               "budget": {"tokens": args.budget, "per_hunter": WORST_CASE_PER_HUNTER,
-                          "left_out": len(left_out)}}
+        parts = serving
+    out = _cut(parts, args.cap, args.budget)
     for part in out["parts"]:
         if _calls_third_parties(root, part["files"]):
             part["edge_inputs"].append(INTEGRATIONS["edge_inputs"])

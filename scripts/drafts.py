@@ -116,15 +116,7 @@ def problems(text: str) -> list[str]:
     elif not first[2:].strip():
         found.append("empty title after '# '")
 
-    bodies: dict[str, list[str]] = {}
-    current = None
-    for line, in_fence in fenced(lines):
-        if line.startswith("## ") and not in_fence:
-            current = line[3:].strip().rstrip(":").casefold()
-            bodies.setdefault(current, [])
-        elif current is not None:
-            bodies[current].append(line)
-
+    bodies = sections(text)
     order = [s for s in bodies if s in {r.casefold() for r in SECTIONS}]
     for section in SECTIONS:
         key = section.casefold()
@@ -535,41 +527,65 @@ def _ipv6_pattern(address: ipaddress.IPv6Address) -> str:
     return f"(?=[0:{groups[0]:x}])" + render(tree)
 
 
-def expected_body(text: str) -> str:
-    """The text of a draft's `## Expected` section."""
-    expected, current = [], None
+def heading(line: str) -> str:
+    """A `## ` heading's name: casefolded, with a trailing `:` and the spaces around it dropped."""
+    return line[3:].strip().rstrip(":").strip().casefold()
+
+
+def sections(text: str) -> dict[str, list[str]]:
+    """Each `## ` heading outside a fence (named by `heading`) and its lines."""
+    bodies: dict[str, list[str]] = {}
+    current = None
     for line, in_fence in fenced(text.splitlines()):
         if line.startswith("## ") and not in_fence:
-            current = line[3:].strip().rstrip(":").casefold()
-        elif current == "expected":
-            expected.append(line)
-    return "\n".join(expected)
+            current = heading(line)
+            bodies.setdefault(current, [])
+        elif current is not None:
+            bodies[current].append(line)
+    return bodies
 
 
-def oracle_problems(text: str, spec: Path) -> list[str]:
-    """Ways a draft's Expected fails to rest on the spec: an unknown criterion or rule, or none."""
+def expected_body(text: str) -> str:
+    """The text of a draft's `## Expected` section."""
+    return "\n".join(sections(text).get("expected", []))
+
+
+def oracle_problems(text: str, spec: Path,
+                    feature: str | None = None) -> tuple[list[str], list[str], list[str]]:
+    """Ways a draft's Expected fails to rest on the spec (with `feature`, on that feature's
+    criteria), and the criterion IDs and domain.md headings it cites."""
     from oracle import (  # oracle imports scope
         CRITERION,
+        BadOracle,
         domain_headings,
         is_spec_gap,
         load_lock,
         rule_citations,
     )
 
-    known = {c["id"] for c in load_lock(spec)}
+    lock = load_lock(spec)
+    known = {c["id"] for c in lock}
     body = expected_body(text)
     found = []
     ids = CRITERION.findall(body)
     if set(ids) - known:
         found.append("Expected cites a criterion that isn't in criteria.lock.json: "
                      + ", ".join(sorted(set(ids) - known)))
+    if feature is not None and not any(c["feature"] == feature for c in lock):
+        raise BadOracle("--feature names no feature of criteria.lock.json")
+    if feature is not None:
+        # The verifier is given only the part's own criteria, so another's can't be judged.
+        others = set(ids) & known - {c["id"] for c in lock if c["feature"] == feature}
+        if others:
+            found.append(f"Expected cites a criterion of another feature than {feature}: "
+                         + ", ".join(sorted(others)))
     rules, unknown = rule_citations(body, domain_headings(spec))
     if unknown:
         found.append("Expected cites a domain.md § that isn't a section of domain.md")
     if not is_spec_gap(text) and not (set(ids) & known or rules):
         found.append("Expected cites no criterion or domain.md rule (if none covers it, put "
                      "'Oracle: spec-gap' under the title)")
-    return found
+    return found, ids, rules
 
 
 def _main(argv: list[str] | None = None) -> int:
@@ -586,9 +602,13 @@ def _main(argv: list[str] | None = None) -> int:
     check.add_argument("--target", help="a live draft: hide this target's host and logins")
     check.add_argument("--reference", help="also hide this reference's host and logins")
     check.add_argument("--oracle", type=Path, help="the spec folder Expected must cite")
+    check.add_argument("--feature", help="with --oracle: the part's feature, whose criteria only")
     args = parser.parse_args(argv)
     if getattr(args, "reference", None) and not args.target:
         print("error: --reference needs --target", file=sys.stderr)
+        return 1
+    if getattr(args, "feature", None) is not None and not args.oracle:
+        print("error: --feature needs --oracle", file=sys.stderr)
         return 1
 
     if args.command == "dir":
@@ -615,7 +635,7 @@ def _main(argv: list[str] | None = None) -> int:
         from oracle import BadOracle
 
         try:
-            found += oracle_problems(text, args.oracle)
+            found += oracle_problems(text, args.oracle, args.feature)[0]
         except BadOracle as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
