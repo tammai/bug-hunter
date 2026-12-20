@@ -21,7 +21,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, quote, quote_plus, unquote_to_bytes, urlsplit
 
-from drafts import _host, _host_patterns, _link_pattern, _local, drafts_dir
+from drafts import (
+    SESSION_LIKE,
+    _host,
+    _host_patterns,
+    _link_pattern,
+    _local,
+    _relative_name,
+    drafts_dir,
+)
 from stub_server import _redact_body, _redact_query
 
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
@@ -413,6 +421,17 @@ def _password_warnings(target: dict) -> list[str]:
         elif re.fullmatch(r"[A-Za-z]+\d{0,3}", password):
             warnings.add(f"account {name}'s password is a plain word; responses that contain "
                          "it exactly will show <redacted> there")
+    # A session or auth cookie's value; other cookies (lang=en) hold no secret. Named by
+    # position: a minted header is a command's output, whose text is never echoed.
+    for name, headers in target["accounts"].items():
+        for header, value in headers.items():
+            if header.lower() != "cookie":
+                continue
+            for i, (cookie, piece) in enumerate(_cookies(value), 1):
+                if 0 < len(piece) < 6 and SESSION_LIKE.search(cookie):
+                    warnings.add(f"account {name}'s cookie {i} is shorter than 6 characters, so "
+                                 "the proxy can't hide it if the target echoes it alone; use a "
+                                 "longer one")
     return sorted(warnings)
 
 
@@ -442,6 +461,10 @@ def _masker(target: dict, proxy_url: str, others: tuple = ()):
         size = len(_host(base))
         links.append((size, f"(?P<link{i}>{_link_pattern(base, LOCAL_HOSTS)})"))
         hosts += [(size, p) for p in _host_patterns(base, LOCAL_HOSTS)]
+        # A //name link it doesn't route is hidden, as routing hid it; the scan leaves it.
+        relative = _relative_name(base, LOCAL_HOSTS)
+        if relative:
+            hosts.append((size, relative))
     ordered = [p for _, p in sorted(links, key=lambda x: -x[0])] + \
         [p for _, p in sorted(hosts, key=lambda x: -x[0])]
     # Run on text exactly as the scan runs them (str, Unicode case folding: ſ, K), with bytes
