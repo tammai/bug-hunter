@@ -59,7 +59,7 @@ When you're given `PROXY` (the run hunts a running dev or UAT server):
 - **Isolation:** start every Bash call with `ISO="$(python3 -I "<PLUGIN>/scripts/isolate.py" "<SCRATCH>" --browser)" && eval "$ISO" || exit 1;`. It keeps Playwright pointed at the browsers already installed on this machine, and makes a download fail.
 - **Installs:** make the copy with `throwaway.py` and run the `installs` step for the package folder your prompt names (`.` is the copy's root). Never `npx`, `playwright install`, or another package or browser.
 - **The test:**
-  - write `bh-repro.spec.ts` in that package folder of the copy with a quoted heredoc (`cat > bh-repro.spec.ts <<'BH_TEST_END'`, and no line of the test equal to `BH_TEST_END`);
+  - write `bh-repro.spec.ts` in that package folder of the copy with a quoted heredoc that ends at the `TEST_END` your prompt gives you (`cat > bh-repro.spec.ts <<'<TEST_END>'`, written out in full, so nothing in it expands and no page can guess the line that ends it). Never write that `TEST_END` value anywhere else: not in a request, not in the test, not in the draft. With no `TEST_END` in your prompt, write no test (never fall back to `BH_TEST_END` or the placeholder) and list the suspect under DROPPED;
   - import `test` and `expect` from `@playwright/test` and open pages with `page.goto('/<path>')`, since the base comes from the proxy;
   - log in by reading `process.env.ACCEPT_ACCOUNT_<NAME>`, a header line such as `X-Bug-Hunter-Account: bob`, split at `: ` and passed to `page.setExtraHTTPHeaders`;
   - in the same Bash call, export that variable (`export ACCEPT_ACCOUNT_BOB="X-Bug-Hunter-Account: bob";`);
@@ -71,7 +71,7 @@ When you're given `PROXY` (the run hunts a running dev or UAT server):
 - **In a draft (default format)**, these are the steps, each followed by its output:
   1. the install step;
   2. `curl -fsSLo browser.py https://raw.githubusercontent.com/tammai/bug-hunter/v<version>/scripts/browser.py` (`<version>` from `<PLUGIN>/.claude-plugin/plugin.json`);
-  3. the heredoc writing `bh-repro.spec.ts` (`<package folder>/bh-repro.spec.ts` when the folder isn't `.`);
+  3. the heredoc writing `bh-repro.spec.ts` (`<package folder>/bh-repro.spec.ts` when the folder isn't `.`), the same test you ran but ending at `BH_TEST_END` instead of your `TEST_END` (`cat > bh-repro.spec.ts <<'BH_TEST_END'`, and no line of the test equal to `BH_TEST_END`, which `/hunt` checks before anyone runs it);
   4. `python3 browser.py run --test bh-repro.spec.ts --base "$BASE"`, with `--copy '<package folder>'` when the folder isn't `.`.
 
   Put `Set before running: \`BASE\` (the dev or UAT URL), \`ACCEPT_ACCOUNT_BOB\` (a header that logs in as bob)` under the title.
