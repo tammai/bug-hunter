@@ -99,6 +99,9 @@
   - `bug_hunter_commit` doesn't say when the tree was dirty, so two uncommitted before/after runs record the same sha (r1 L3); a background process holding claude's stdout makes a finished case wait for `--timeout` (r1 L7); no test for git never prompting (r1 M9);
   - some bad drafts' output is real (godotenv 03, markdown2 04, json-server 05): a `REPRODUCES` there measures a verifier that doesn't check cited lines or Expected, which `/hunt` step 2 is meant to fix; revisit once step 2 lands (r1 L5).
 - [x] `tests/test_live_proxy.py::test_budget_and_rate` is flaky under load: it joins its 6 threads with a timeout and doesn't check they finished before the 7th request that expects 429. Failed twice in full runs during 2026-12-01-l-hunt-benchmark, passes alone (2026-12-01). Done in fix-flaky-budget-rate-test (2026-12-12): checks the threads finished, keeps a failed call's error, and times the batch from the test instead of the stub's arrival gaps
+- [ ] `drafts.py check` test-heredoc tickets from the security review of 2026-12-20-s-q26-test-heredoc-delimiter (2026-12-20):
+  - S1 (medium): the one-`BH_TEST_END` rule only fires on the exact opener `<<'BH_TEST_END'`; `<< 'BH_TEST_END'`, `<<"…"`, `<<-'…'`, `<<\…`, an unquoted `<<BH_TEST_END` or a `<TEST_END>` placeholder skip it, so a browser draft's test can still cut its heredoc in the verifier's shell or a "Fix here" re-run. Fail closed: in a browser draft, refuse any test-heredoc opener but exactly `<<'BH_TEST_END'`, leaving input-file heredocs alone.
+  - S2 (medium, unconfirmed): a fence line then a `## ` line inside the quoted test may end the Steps section early, so only an injected `BH_TEST_END` is counted; probe `drafts.problems()` on such a draft and count end lines over the whole draft.
 
 ## Upstream
 
