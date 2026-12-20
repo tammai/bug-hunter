@@ -1,0 +1,41 @@
+# Runs the Windows-only path checks of tests/test_q18_leak_masker.py on a real Windows runner,
+# which has a second drive (D:): AC-012 of docs/sdlc/changes/2026-12-19-l-q18-leak-masker-leftovers.md
+# (a drive-relative spec path through a junction) skips everywhere else.
+name: windows junction
+
+on:
+  pull_request:
+    paths:
+      - "scripts/oracle.py"
+      - "tests/test_q18_leak_masker.py"
+      - "tests/test_oracle.py"
+      - ".github/workflows/windows-junction.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: windows-junction-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  junction:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          enable-cache: true
+      - name: "install"
+        run: uv sync --frozen
+      - name: "test"
+        # A skip would pass silently: the junction test must report PASSED.
+        run: |
+          uv run pytest tests/test_q18_leak_masker.py -rA | tee pytest.out
+          grep -q "PASSED tests/test_q18_leak_masker.py::test_drive_relative_spec_through_a_junction_is_refused" pytest.out
