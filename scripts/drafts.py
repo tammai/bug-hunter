@@ -569,6 +569,19 @@ SHORT_START = (r"(?:(?<![0-9.])|(?<=\\[0-9a-f])|(?<=[%=\\][0-9a-f]{2})|(?<=\\[0-
                r"|(?<=\\[0-9a-f]{4})|(?<=\\[0-9a-fu][0-9a-f]{4})|(?<=%u[0-9a-f]{4})"
                r"|(?<=\\[0-9a-f]{6})|(?<=%25[0-9a-f]{2})|(?<=2525[0-9a-f]{2})"
                r"|(?<=\\U[0-9a-f]{8}))")
+# A short form of 0.0.0.0 (0, 0.0, 0.0.0) starts as SHORT_START allows, but never right after
+# an ASCII letter, a bracket, a brace, a parenthesis or a comma: there it is ordinary text
+# (items[0:5000], {0:5000}, buf[0:80]), not a host. Escapes still reach it, a one-letter one
+# (\n) too, which the leak scan decodes, as do an HTML entity without its `;` (&amp) and a
+# terminal code ([1m, [38;5;196m, its ESC written any way) with up to 16 parameter
+# characters; longer codes are not covered. The letters are matched without re.I, which would
+# fold the Kelvin sign, long s and dotted or dotless i into them.
+_PLAIN_START = r"(?:(?<![0-9.])"
+assert SHORT_START.startswith(_PLAIN_START)
+ZERO_START = (r"(?:(?<![0-9.\[{(,])(?<!(?-i:[A-Za-z]))|(?<=\\[a-z])"
+              + "".join(rf"|(?<=&[a-z]{{{n}}})" for n in range(2, 7))
+              + "".join(rf"|(?<=\[[0-9;]{{{n}}}[@-~])" for n in range(17))
+              + SHORT_START.removeprefix(_PLAIN_START))
 # The addresses a loopback target is reached at besides "localhost" and 127.0.0.0/8 (one
 # pattern, below): 0.0.0.0 and :: reach the same server.
 LOOPBACK = tuple(map(ipaddress.ip_address, ("0.0.0.0", "::1", "::")))
@@ -632,10 +645,11 @@ def _loopback_net() -> list[str]:
     # SHORT_START. Possessive digit runs stay linear. A leading octet may be octal (0177), and
     # 0.0.0.0 may be short (0, 0.0), as WHATWG, inet_aton and curl read them.
     first = r"(?:0*+127|0++177)"
-    # One SHORT_START for every short form, 0.0.0.0 whole included, behind a one-character
-    # gate, so its lookbehinds run only where a short form can start, and inside a run of
-    # digits its first lookbehind fails at once.
-    short = rf"(?=[01]){SHORT_START}(?:{first}(?:\.[0-9]++){{1,2}}|0++(?:\.0++){{0,3}})"
+    # SHORT_START for 127's short forms and 0.0.0.0 whole, ZERO_START for 0.0.0.0's short
+    # forms, behind a one-character gate, so their lookbehinds run only where a short form can
+    # start, and inside a run of digits their first lookbehind fails at once.
+    short = (rf"(?=[01])(?:{SHORT_START}(?:{first}(?:\.[0-9]++){{1,2}}|0++(?:\.0++){{3}})"
+             rf"|{ZERO_START}0++(?:\.0++){{0,2}})")
     dotted = [rf"(?<!0){first}(?:\.[0-9]++){{3}}", short]
     mapped = _ipv6_pattern(ipaddress.IPv6Address("::ffff:127.0.0.1"),
                            r"7f[0-9a-f]{2}", "[0-9a-f]{1,4}",
