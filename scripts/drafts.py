@@ -4,6 +4,7 @@ import argparse
 import html
 import ipaddress
 import re
+import socket
 import subprocess
 import sys
 from collections.abc import Sequence
@@ -257,17 +258,33 @@ def every_leak(text: str, targets: Sequence[tuple[dict, str]],
         # its own upper-cased, must not make them a login. Case-sensitive and with the `$`, so
         # a field or cookie named like one (user_auth=…, USER_AUTH=…) keeps the context of its
         # value; `${NAME_AUTH` only when closed, so a default (${NAME_AUTH:-value}) keeps it too.
+        # A closed one with no value to give (${NAME_AUTH:?}, ${NAME_AUTH#Bearer }) holds none.
         # The one `Set before running:` line names them bare, as drafts are told to: only that
-        # form, backticked and followed by its description, a comma or the line end
+        # form, backticked or not and followed by its description, a comma or the line end
         # (`BOB_AUTH` (a header …)), so a name written any other way (**BOB_AUTH**=…,
-        # BOB_AUTH is …) is a field there as anywhere.
+        # BOB_AUTH is …) is a field there as anywhere. There it is read as PASSWORD: still a
+        # credential field before a value, but no longer holding its account's name, which may
+        # be that account's login in any case (OPS42X_AUTH for Bearer OPS42X).
         spellings = decoded
         names = "|".join(re.escape(n.upper()) for n in target["accounts"])
         if names:
-            placeholder = re.compile(rf"\$(?:\{{(?:{names})_AUTH\}}|(?:{names})_AUTH(?![\w-]))"
+            def closed(name: str, headers: dict) -> str:
+                # Only a scheme word of this account's own headers (Bearer, ApiKey): never
+                # a cookie pair or another account's value, which would hide what follows.
+                schemes = "|".join(re.escape(w) for w in {v.split()[0] for v in headers.values()
+                                                          if len(v.split()) > 1}
+                                   if re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,31}", w))
+                strip = rf"|#{{1,2}}(?i:{schemes})[ *]?" if schemes else ""
+                return rf"{re.escape(name.upper())}_AUTH(?::?[-=?+]{strip})?"
+            closed_forms = "|".join(closed(n, h) for n, h in target["accounts"].items())
+            placeholder = re.compile(rf"\$(?:\{{(?:{closed_forms})\}}"
+                                     rf"|(?:{names})_AUTH(?![\w-]))"
                                      rf"|(?<![\w-])ACCEPT_ACCOUNT_(?:{names})(?![\w-])")
-            bare = re.compile(rf"(?<!`)`(?:{names})_AUTH`(?!`)(?=[^\S\n]*+(?:\(|,|\n|$))")
-            spellings = {_setup_blanked(placeholder.sub(" ", t), bare) for t in decoded}
+            bare = re.compile(rf"(?:(?<!`)`(?:{names})_AUTH`(?!`)"
+                              rf"|(?<![\w`$-])(?:{names})_AUTH(?![\w`-]))"
+                              rf"(?=[^\S\n]*+(?:\(|,|\n|$))")
+            field = re.compile(rf"(?<![\w-])(?:{names})_AUTH(?![\w-])")
+            spellings = {_setup_blanked(placeholder.sub(" ", t), bare, field) for t in decoded}
         for name, headers in target["accounts"].items():
             if any(_holds_login(t, headers, target["url"]) for t in spellings):
                 found.append(f"holds a login value of account {name}: "
@@ -275,9 +292,9 @@ def every_leak(text: str, targets: Sequence[tuple[dict, str]],
     return every
 
 
-def _setup_blanked(text: str, name: re.Pattern) -> str:
-    """`text` with `name` blanked on its `Set before running:` line, found as _live_problems
-    finds it: the first such line, split where str.splitlines splits."""
+def _setup_blanked(text: str, name: re.Pattern, field: re.Pattern) -> str:
+    """`text` with `name` blanked, then `field` read as PASSWORD, on its `Set before running:`
+    line, found as _live_problems finds it: the first one, split where str.splitlines splits."""
     lines = text.splitlines(keepends=True)
     i = next((i for i, line in enumerate(lines)
               if line.strip().lower().startswith("set before running:")), None)
@@ -287,7 +304,8 @@ def _setup_blanked(text: str, name: re.Pattern) -> str:
     # A name ending its line is still a field when the next line gives it a value
     # (`BOB_AUTH`, then ": …" as a definition list).
     valued = i + 1 < len(lines) and VALUE_NEXT.match(lines[i + 1]) is not None
-    lines[i] = name.sub(lambda m: m[0] if valued and not line[m.end():].strip() else " ", line)
+    line = name.sub(lambda m: m[0] if valued and not line[m.end():].strip() else " ", line)
+    lines[i] = field.sub("PASSWORD", line)
     return "".join(lines)
 
 
@@ -371,13 +389,15 @@ def _holds_login(text: str, headers: dict, url: str) -> bool:
     # value="…", "name":"token","value":"…", <password><value>…), then at most one `[` and
     # one quote, so an empty value ("") is never crossed; in prose, "is" or "was" (the
     # password is: …, the token value was **…**), then anything but a sentence or line end.
-    # Up to three other quoted attributes or keys may stand beside that `value` (name="password"
+    # Up to 32 other attributes or keys may stand beside that `value` (name="password"
     # type="text" value="…"); bounded, so a hostile run of them stays linear.
     # Never across an empty quoted value (password="" member): the value there is empty. A
     # pair beside another quote or before a word ("""…""", ''member'') isn't empty; one
-    # JSON-escaped (\"\") is empty too.
+    # JSON-escaped (\"\"), or escaped again for JSON in JSON (\\\"\\\"), is empty too.
+    escaped = "|".join(re.escape(("\\" * depth + q) * 2) for depth in (1, 3, 7, 15)
+                       for q in "\"'")
     empty = (r"""(?!(?<!["'])(?:""|'')(?![\w"'])"""
-             r"""|(?<![\\"'])\\(?:"\\"|'\\')(?![\w"'\\]))""")
+             rf"""|(?<![\\"'])(?:{escaped})(?![\w"'\\]))""")
     punct = rf"{empty}[^\w\s](?:{empty}\W)*+"
     attr = (r"(?:[\w-]++[\"']?\s*+[:=]\s*+(?:\"[^\"\n]{0,256}+\"|'[^'\n]{0,256}+'"
             r"|[^\s\"'<>=`,]{1,256}+)|[\w-]++(?=\s))"
@@ -386,18 +406,26 @@ def _holds_login(text: str, headers: dict, url: str) -> bool:
     # boolean one (required) has no value.
     bare = (r"[\w-]++(?:\s*+=\s*+(?:\"[^\"\n]{0,256}+\"|'[^'\n]{0,256}+'"
             r"|[^\s\"'<>=`]{1,256}+))?\s++")
-    # Markup between "is:" and the value: one HTML tag at a time (<code>, <br/>, <span x=y>),
-    # or a character that is no word, sentence or line end. Its runs below give a tag back, so
-    # <member> is still the value; only a `<` can start either, so that stays linear.
-    gap = r"(?:</?(?i:[a-z][a-z0-9]{0,9}+)(?:\s++[^<>\n]{0,256}+)?/?>|[^\w\n.!?;]|_)"
-    # After "is:" and any markup (**, _), the value may start on the next line, or a numbered
-    # list item there.
-    field = (rf"(?:{name}\s*+{punct}(?:(?:{attr}){{0,3}}(?i:value)[\"']?\s*+[:=>]"
+    # Markup between "is:" and the value: one HTML tag at a time (<code>, <br/>, <span x=y>,
+    # a quoted attribute holding `>`), or a character that is no word, sentence or line end.
+    # Its runs below give a tag back, so <member> is still the value; only a `<` can start
+    # either, so that stays linear.
+    tag = r"""(?:\s++(?:[^<>"'\n]|"[^"\n]{0,256}+"|'[^'\n]{0,256}+'){0,256}+)?"""
+    gap = rf"(?:</?(?i:[a-z][a-z0-9]{{0,9}}+){tag}/?>|[^\w\n.!?;]|_)"
+    # After "is:" and any markup (**, _), the value may start on the next line or after a blank
+    # one, after a list number (1.) there or on the same line, or as a tag's value attribute
+    # (<input value="…">), after the same markup, line breaks and list number. The tag's prefix
+    # runs are bounded, so trying it before the other branch stays linear.
+    number = r"[0-9]{1,3}+[.)](?=[^\S\n])"
+    tag_value = r"<(?i:[a-z][a-z0-9]{0,9}+)\s[^<>\n]{0,256}?(?i:value)\s*+=\s*+[\"']?"
+    tag_prefix = (rf"{gap}{{0,8}}(?:(?:\n[^\S\n]*+){{1,2}}+{gap}{{0,8}})?"
+                  rf"(?:{number}{gap}{{0,8}})?")
+    field = (rf"(?:{name}\s*+{punct}(?:(?:{attr}){{0,32}}(?i:value)[\"']?\s*+[:=>]"
              rf"\s*+(?:\[\s*+)?[\"']?)?|(?=-){name}\s++"
-             rf"|{name}\s++(?:{bare}){{0,3}}(?i:value)\s*+=\s*+[\"']?"
+             rf"|{name}\s++(?:{bare}){{0,32}}(?i:value)\s*+=\s*+[\"']?"
              rf"|(?:{prose}|{PROSE_TWO_WORDS})\s++(?:(?i:value)\s++)?(?i:is|was)(?![\w-])"
-             rf"(?:[^\S\n]*+[^\w\s.!?;:]*+:{gap}*\n(?:[^\S\n]*+[0-9]{{1,3}}+[.)]"
-             rf"(?=[^\S\n]))?)?{gap}*)"
+             rf"(?:[^\S\n]*+[^\w\s.!?;:]*+:(?:{tag_prefix}{tag_value}"
+             rf"|{gap}*(?:(?:\n[^\S\n]*+){{1,2}}+(?:{number})?|{number}))?)?{gap}*)"
              rf"{f'(?:{scheme})?' if scheme else ''}")
     before = f"(?:{field}|\\b{scheme})" if scheme else field
     word = "|".join(map(re.escape, words))
@@ -405,7 +433,7 @@ def _holds_login(text: str, headers: dict, url: str) -> bool:
         return True
     # The `value` key first: value="…" name="password", {"value":"…","name":"token"}.
     return re.search(rf"(?<![\w-])(?i:value)[\"']?\s*+[:=]\s*+[\"']?(?i:{word})(?![\w-])"
-                     rf"[\"']?[\s,]*+[\"']?(?:{attr}){{0,3}}(?i:name)[\"']?\s*+[:=]\s*+[\"']?"
+                     rf"[\"']?[\s,]*+[\"']?(?:{attr}){{0,32}}(?i:name)[\"']?\s*+[:=]\s*+[\"']?"
                      rf"{name}", text) is not None
 
 
@@ -476,14 +504,15 @@ HOST_END = r"(?!(?-i:[0-9A-Za-z_.-])|:[0-9])"
 # An `@` written as an HTML reference (with or without `;`) or a JSON escape.
 AT = r"(?:&(?:#0*64(?![0-9])|#x0*40(?![0-9a-f])|commat;)|\\u0040)"
 # Where a short IPv4 form (127.1, 0.0.0.0) may start: not inside a longer address
-# (192.168.127.1, 10.0.0.0.0), but after an escape that ends in a digit (%20, \x20, \u0020,
-# \U00000020, %u0020, CSS's \000020, \040), which the masker sees undecoded; %xx encoded
-# again (%2520) as deep as the leak scan reaches: its decode rounds, then these lookbehinds.
-SHORT_START = ("(?:(?<![0-9.])"
-               + "".join(rf"|(?<=%{'25' * depth}[0-9a-f]{{2}})"
-                         for depth in range(2 * MAX_DECODE_ROUNDS))
-               + r"|(?<=\\x[0-9a-f]{2})|(?<=\\u[0-9a-f]{4})|(?<=%u[0-9a-f]{4})"
-               r"|(?<=\\U[0-9a-f]{8})|(?<=\\[0-9a-f]{6})|(?<=\\[0-7]{3}))")
+# (192.168.127.1, 10.0.0.0.0), but after an escape that ends in a digit, which the masker sees
+# undecoded. Escapes are covered by kind: a backslash and 1 to 6 hex digits (CSS, and JS octal
+# \40), \x, \u, \U, %u, %xx and quoted-printable =xx. Every %25 layer after the first ends in
+# 2525xx, so two lookbehinds reach any %25 depth. Escapes mixed across layers are not covered.
+# Escapes of one length share a lookbehind, so few run at each digit.
+SHORT_START = (r"(?:(?<![0-9.])|(?<=\\[0-9a-f])|(?<=[%=\\][0-9a-f]{2})|(?<=\\[0-9a-fx][0-9a-f]{2})"
+               r"|(?<=\\[0-9a-f]{4})|(?<=\\[0-9a-fu][0-9a-f]{4})|(?<=%u[0-9a-f]{4})"
+               r"|(?<=\\[0-9a-f]{6})|(?<=%25[0-9a-f]{2})|(?<=2525[0-9a-f]{2})"
+               r"|(?<=\\U[0-9a-f]{8}))")
 # The addresses a loopback target is reached at besides "localhost" and 127.0.0.0/8 (one
 # pattern, below): 0.0.0.0 and :: reach the same server.
 LOOPBACK = tuple(map(ipaddress.ip_address, ("0.0.0.0", "::1", "::")))
@@ -497,8 +526,18 @@ def _host(url) -> str:
 def _local(host: str, local_hosts: set[str]) -> bool:
     """Whether `host` is the machine itself, in any spelling the leak scan reads as loopback."""
     # The one source of loopback spellings, so short, octal and mapped forms (127.1, 0177.0.0.1,
-    # ::ffff:127.0.0.1), which ipaddress rejects or doesn't call loopback, count too.
-    return host in local_hosts or re.fullmatch(_loopback(), host, re.I) is not None
+    # ::ffff:127.0.0.1), which ipaddress rejects or doesn't call loopback, count too. A dotted
+    # IPv4 host is read as the OS connects to it too: 0127.0.0.1 is octal, 87.0.0.1. Both must
+    # agree, so a spelling the patterns don't cover (2130706433) stays a plain name, masked as
+    # written.
+    spelled = host in local_hosts or re.fullmatch(_loopback(), host, re.I) is not None
+    if spelled and re.fullmatch(r"[0-9.]++", host):
+        try:
+            packed = socket.inet_aton(host)
+        except OSError:
+            return False
+        return packed[0] == 127 or packed == bytes(4)
+    return spelled
 
 
 def _address(host: str):
@@ -537,8 +576,11 @@ def _loopback_net() -> list[str]:
     # SHORT_START. Possessive digit runs stay linear. A leading octet may be octal (0177), and
     # 0.0.0.0 may be short (0, 0.0), as WHATWG, inet_aton and curl read them.
     first = r"(?:0*+127|0++177)"
-    dotted = [rf"(?<!0){first}(?:\.[0-9]++){{3}}", rf"{SHORT_START}{first}(?:\.[0-9]++){{1,2}}",
-              rf"{SHORT_START}0++(?:\.0++){{0,2}}"]
+    # One SHORT_START for every short form, 0.0.0.0 whole included, behind a one-character
+    # gate, so its lookbehinds run only where a short form can start, and inside a run of
+    # digits its first lookbehind fails at once.
+    short = rf"(?=[01]){SHORT_START}(?:{first}(?:\.[0-9]++){{1,2}}|0++(?:\.0++){{0,3}})"
+    dotted = [rf"(?<!0){first}(?:\.[0-9]++){{3}}", short]
     mapped = _ipv6_pattern(ipaddress.IPv6Address("::ffff:127.0.0.1"),
                            r"7f[0-9a-f]{2}", "[0-9a-f]{1,4}",
                            r"0*+127\.[0-9]++\.[0-9]++\.[0-9]++")
@@ -547,7 +589,9 @@ def _loopback_net() -> list[str]:
 
 def _loopback() -> str:
     """Every spelling of a loopback host: localhost and each loopback address's IP spellings."""
-    spellings = _loopback_net() + [s for a in LOOPBACK for s, _ in _ip_spellings(a)]
+    # 0.0.0.0's dotted spelling (an IPv4 address's first) is _loopback_net's short form.
+    spellings = _loopback_net() + [s for a in LOOPBACK
+                                   for s, _ in _ip_spellings(a)[a.version == 4:]]
     # The lookahead fails at once where no spelling can start.
     return rf"(?=[l0-9\[:])(?:localhost\.?|{'|'.join(spellings)})"
 

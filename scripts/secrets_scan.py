@@ -238,23 +238,51 @@ def _is_env(name: str) -> bool:
     return name.startswith(".env") and name not in (".env.example", ".env.sample")
 
 
-def _linked(root: Path, path: Path) -> bool:
-    """Whether `path`, or a folder between `root` and it, is a symlink or junction."""
-    # scope._linked's walk, copied: scope imports this module.
-    parts = path.relative_to(root).parts
-    return any(os.path.islink(p) or os.path.isjunction(p)
-               for p in (root.joinpath(*parts[:i]) for i in range(1, len(parts) + 1)))
+def _read(repo: Path, name: str) -> bytes | None:
+    """A regular, small file's bytes, never read through a link: the file's or a folder's."""
+    parts = PurePosixPath(name).parts
+    if os.open not in os.supports_dir_fd or not hasattr(os, "O_NOFOLLOW"):
+        from scope import _linked  # scope imports this module
 
-
-def _text(path: Path) -> str | None:
-    """A regular, small, UTF-8 text file's contents; None for anything to skip."""
-    try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size > RULES["max_bytes"]:
+        path = repo / name
+        try:
+            if _linked(repo, path) or path.is_symlink() or not path.is_file() \
+                    or path.stat().st_size > RULES["max_bytes"]:
+                return None
+            return path.read_bytes()
+        except OSError:
             return None
-        data = path.read_bytes()
+    # Each folder opened through its parent's handle, so one swapped for a link after any
+    # check is refused by the open itself, not followed.
+    opened = []
+    try:
+        opened.append(os.open(repo, os.O_RDONLY | os.O_DIRECTORY))
+        for part in parts[:-1]:
+            opened.append(os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                  dir_fd=opened[-1]))
+        # Non-blocking, so a pipe planted under the name doesn't hang the open.
+        opened.append(os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                              dir_fd=opened[-1]))
+        info = os.fstat(opened[-1])
+        if not stat.S_ISREG(info.st_mode) or info.st_size > RULES["max_bytes"]:
+            return None
+        data = b""
+        while chunk := os.read(opened[-1], 1 << 16):
+            data += chunk
+            if len(data) > RULES["max_bytes"]:  # it grew after the size check
+                return None
+        return data
     except OSError:
         return None
-    if b"\0" in data[:8192]:
+    finally:
+        for fd in opened:
+            os.close(fd)
+
+
+def _text(repo: Path, name: str) -> str | None:
+    """A regular, small, UTF-8 text file's contents; None for anything to skip."""
+    data = _read(repo, name)
+    if data is None or b"\0" in data[:8192]:
         return None
     try:
         return data.decode("utf-8")
@@ -273,7 +301,7 @@ def _scan_file(repo: Path, name: str, committed: bool,
     if any(part in RULES["skip_dirs"] for part in rel.parts[:-1]):
         return []
     # Never through a link, the file's or a folder's: it could point out of the repo.
-    text = None if _linked(repo, repo / name) else _text(repo / name)
+    text = _text(repo, name)
     if text is None:
         return []
     found = []
