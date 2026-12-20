@@ -35,9 +35,12 @@
   - render runs twice in reference mode (part 3 R2-13);
   - `_leaves_base`: a `%` produced by NFKC, division and fraction slashes, and other non-standard decoder spellings (L3-1, S2-4); rare legitimate paths now refused (`/a/.../b`, `/x/.;v=1`, `%25u` data), with no reason in the refusal (L3-2, S2-5, L1);
   - (L3-3 done in 2026-11-23-s-drafts-origin-error; R2-6 done in 2026-11-23-s-oracle-deep-json) from that review: (S1 done in 2026-11-23-s-drafts-origin-userinfo; L1, a `\` or drive letter in a drafts folder part escaping `~/.bug-hunter` on Windows, done in 2026-12-14-s-windows-drafts-escape); (S2, git stderr in `throwaway.py` and `oracle.py` errors quoting a remote, done in 2026-12-14-s-git-stderr-remote);
-- [ ] Review tickets from 2026-12-19-l-q3-replay-departure-leftovers (2026-12-19):
+- [x] Review tickets from 2026-12-19-l-q3-replay-departure-leftovers (2026-12-19), done in 2026-12-20-m-q20-draft-heredoc-delimiter:
   - the `BH_DRAFT_END` check runs after the hunter's heredoc already ran, so it drops a cut draft but can't undo its commands; a random delimiter per run, or a `replay` that reads the draft from stdin (security M-2, code M5);
   - long non-ASCII paths behind a `%25` layer may take extra decode rounds through `_leaves_base`'s Latin-1 child; probe 30 mixed CJK, Greek and accented characters, encoded once and twice (code N3, unconfirmed).
+- [ ] Review tickets from 2026-12-20-m-q20-draft-heredoc-delimiter (2026-12-20):
+  - a browser hunter still writes `bh-repro.spec.ts` through the fixed `<<'BH_TEST_END'` heredoc in its own shell, and a test quoting page text could end it early (`agents/bug-hunter.md:62`; security S2, code C2);
+  - `commands/hunt.md` step 2 doesn't say how `/hunt` saves a hunter's draft to `$RUN/drafts/`; a shell heredoc with a fixed delimiter in the owner's shell could be cut by the draft's text: say to write it with the Write tool (code C3).
 - [x] Git error tickets from the security review of 2026-12-14-s-git-stderr-remote (2026-12-14):
   - an earlier `error: RPC failed; curl N Could not resolve host: X` line is chosen before the `fatal:` line, and an unconfigured host there isn't masked (SEC-3, unconfirmed with real git: needs a server that drops a POST);
   - server text in `fatal: remote error: …` is printed unmasked, escaped (SEC-4);

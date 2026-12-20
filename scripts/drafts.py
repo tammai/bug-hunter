@@ -4,6 +4,7 @@ import argparse
 import html
 import ipaddress
 import re
+import secrets
 import socket
 import subprocess
 import sys
@@ -22,6 +23,9 @@ MAX_SPELLINGS = 256
 
 SECTIONS = ["What happens", "Steps to reproduce", "Expected", "Root cause"]
 DRAFT_NAME = re.compile(r"^(\d+)\.md$")
+# The hunter's draft heredoc ends at its own `drafts.py delimiter` line; the old fixed one and
+# the prompt's placeholder are what a hunter given no delimiter might write instead.
+DRAFT_END = re.compile(r"BH_DRAFT_END(?:_[0-9a-f]+)?|<DRAFT_END>")
 # Userinfo runs to the last @ before the path: a password may hold an un-escaped @.
 URL_ORIGIN = re.compile(r"^[a-z][a-z0-9+.-]*://(?:[^/]*@)?([^/:@]+)(?::\d+)?/(.+)$", re.I)
 SCP_ORIGIN = re.compile(r"^(?:[^@/]*@)?([^/:]+):(?!/)(.+)$")
@@ -192,9 +196,9 @@ def problems(text: str) -> list[str]:
             sum(line.strip() == "BH_TEST_END" for line in steps) != 1:
         found.append("## Steps to reproduce: the test's heredoc needs exactly one BH_TEST_END "
                      "line, its last")
-    # The hunter writes a finding-v1 draft through a heredoc ending at this line: one inside
-    # the draft would end it early and run the rest as commands.
-    if any(line.strip() == "BH_DRAFT_END" for line in lines):
+    # The hunter writes a finding-v1 draft through a heredoc ending at its run's delimiter:
+    # one inside the draft would end it early and run the rest as commands.
+    if any(DRAFT_END.fullmatch(line.strip()) for line in lines):
         found.append("a line equal to BH_DRAFT_END would end the hunter's heredoc early; "
                      "reword it")
     return found
@@ -814,6 +818,7 @@ def _main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("dir", help="print the repo's drafts folder").add_argument("repo")
     sub.add_parser("next", help="print the next free draft number").add_argument("dir")
+    sub.add_parser("delimiter", help="print a fresh end line for a hunter's draft heredoc")
     check = sub.add_parser("check", help="check a draft's format")
     check.add_argument("file")
     check.add_argument("--repo", help="with --target: the repo whose targets.json to read")
@@ -838,6 +843,9 @@ def _main(argv: list[str] | None = None) -> int:
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
+        return 0
+    if args.command == "delimiter":
+        print(f"BH_DRAFT_END_{secrets.token_hex(8)}")
         return 0
     if args.command == "next":
         drafts = numbered(Path(args.dir))
