@@ -7,7 +7,7 @@ import re
 import socket
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
@@ -243,6 +243,8 @@ def every_leak(text: str, targets: Sequence[tuple[dict, str]],
     # Every check runs on every decoded spelling, so no encoding layer hides a value.
     decoded = _spellings(text)
     header = any("x-bug-hunter-account" in t.lower() for t in decoded)
+    # Decoded only for an account with a word-shaped login, the only kind it checks.
+    setup: list[set[str] | None] = []
     for target, variable in targets:
         found = []
         every.append(found)
@@ -286,7 +288,11 @@ def every_leak(text: str, targets: Sequence[tuple[dict, str]],
             field = re.compile(rf"(?<![\w-])(?:{names})_AUTH(?![\w-])")
             spellings = {_setup_blanked(placeholder.sub(" ", t), bare, field) for t in decoded}
         for name, headers in target["accounts"].items():
-            if any(_holds_login(t, headers, target["url"]) for t in spellings):
+            words = _setup_words(headers, target["url"], target["accounts"])
+            if words and not setup:
+                setup.append(_setup_lines(text, decoded))
+            if any(_holds_login(t, headers, target["url"]) for t in spellings) or \
+                    (words and _setup_holds_word(setup[0], words)):
                 found.append(f"holds a login value of account {name}: "
                              f"write {login(name.upper())} instead")
     return every
@@ -296,8 +302,7 @@ def _setup_blanked(text: str, name: re.Pattern, field: re.Pattern) -> str:
     """`text` with `name` blanked, then `field` read as PASSWORD, on its `Set before running:`
     line, found as _live_problems finds it: the first one, split where str.splitlines splits."""
     lines = text.splitlines(keepends=True)
-    i = next((i for i, line in enumerate(lines)
-              if line.strip().lower().startswith("set before running:")), None)
+    i = _setup_index(lines)
     if i is None:
         return text
     line = lines[i]
@@ -307,6 +312,44 @@ def _setup_blanked(text: str, name: re.Pattern, field: re.Pattern) -> str:
     line = name.sub(lambda m: m[0] if valued and not line[m.end():].strip() else " ", line)
     lines[i] = field.sub("PASSWORD", line)
     return "".join(lines)
+
+
+def _setup_index(lines: list[str]) -> int | None:
+    return next((i for i, line in enumerate(lines)
+                 if line.strip().lower().startswith("set before running:")), None)
+
+
+def _setup_words(headers: dict, url: str, accounts: Iterable[str]) -> set[str]:
+    """The word-shaped logins of these headers that the `Set before running:` line may never
+    hold: its names are blanked there, so no field stands before a value in its description
+    (`MEMBER_AUTH` (sunflower))."""
+    _, _, words, plain = _login_words(headers, url)
+    # The description names the account (logs in as member), so a login equal to an
+    # account's name can't be told from it.
+    return {w for w in words - plain if w.lower() not in {a.lower() for a in accounts}}
+
+
+def _setup_lines(text: str, decoded: Iterable[str]) -> set[str] | None:
+    """Every spelling of the `Set before running:` line, as `text` or any decoding of it
+    shows it, with line breaks read as spaces, so an escaped break glued to a value
+    (x\\nsunflower) neither hides it nor moves it off that line; None past the bound."""
+    lines = {lines[i] for lines in map(str.splitlines, [text, *decoded])
+             if (i := _setup_index(lines)) is not None}
+    found: set[str] = set()
+    for line in lines:
+        found |= {re.sub(r"\s", " ", s) for s in _spellings(line)}
+        if len(found) > 4 * MAX_SPELLINGS:
+            return None
+    return found
+
+
+def _setup_holds_word(lines: set[str] | None, words: set[str]) -> bool:
+    """Whether a spelling of the Set line holds one of `words`; one past the bound always."""
+    if lines is None:
+        return True
+    # ASCII edges: a letter of another script beside a value must never hide it.
+    pattern = re.compile(rf"(?<!{WORD}|-)(?i:{'|'.join(map(re.escape, words))})(?!{WORD}|-)")
+    return any(pattern.search(line) for line in lines)
 
 
 VALUE_NEXT = re.compile(r"[^\S\n]*+[^\w\s:=]{0,8}+[:=]")
@@ -342,9 +385,10 @@ SEGMENT_START = r"(?:(?<![\w-])|(?<=[_-])|(?<=[a-z0-9])(?=[A-Z]))"
 SEGMENT_END = r"(?=[_-]|(?<=[a-z0-9])[A-Z]|[^\w-]|\Z)"
 
 
-def _holds_login(text: str, headers: dict, url: str) -> bool:
-    """Whether `text` holds one of these login headers' values, or a part one could echo."""
-    from live_proxy import _cookies, _forms, _pieces  # live_proxy imports this module
+def _login_words(headers: dict, url: str) -> tuple[set[str], set[str], set[str], set[str]]:
+    """These headers' login pieces; those of letters alone; those that read as words; and the
+    word values of cookies that aren't session or auth cookies."""
+    from live_proxy import _cookies, _pieces  # live_proxy imports this module
 
     # Every form the proxy masks: as sent, JSON-escaped, percent-encoded, HTML entities and a
     # Basic login decoded; forms under 6 characters would match ordinary words.
@@ -360,6 +404,14 @@ def _holds_login(text: str, headers: dict, url: str) -> bool:
              if len(p) >= 6}
     letters = {p for p in pieces - plain if WORDLIKE.fullmatch(p) and len(p) >= 6}
     words = {p for p in letters if len(p) <= WORDLIKE_MAX and _reads_as_word(p)} | plain
+    return pieces, letters, words, plain
+
+
+def _holds_login(text: str, headers: dict, url: str) -> bool:
+    """Whether `text` holds one of these login headers' values, or a part one could echo."""
+    from live_proxy import _forms  # live_proxy imports this module
+
+    pieces, letters, words, _ = _login_words(headers, url)
     # A random letters-only token counts anywhere and in any case, as a credential word does.
     lowered = text.lower()
     if any(p.lower() in lowered for p in letters - words):
