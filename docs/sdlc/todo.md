@@ -2,6 +2,10 @@
 
 ## Open
 
+- [ ] Leak scan, masker and proxy tickets from the review of docs/sdlc/changes/2026-12-20-l-q21-leak-masker-tickets.md (its Review, Tickets): 2026-12-20-l-q21-leak-masker-tickets (2026-12-20)
+  - escapes mixed across layers split the masker from the leak scan: `\u002520127.1:5000` is refused but not masked, `=2520127.1:5000` is caught by neither (C1-10);
+  - still over-refused for an account whose login is its upper-cased name: `${X_AUTH#* }`, `${#X_AUTH}`, `${!X_AUTH}`, `${X_AUTH%%x}` (C1-9);
+  - unconfirmed: a target at `0127.0.0.1` is masked only as written, never as `87.0.0.1` (SEC-6); `secrets_scan._read` would follow a `..` or absolute part in a crafted name from `.git/index` (SEC-7).
 - [ ] `oracle.py` tickets left by 2026-11-22-m-oracle-tickets that Q-001 didn't ask for (the cited criteria, the double spec parse, three of the four section parsers, the cuts, the numstat cost and the first-story brief are done in 2026-12-17-l-q1-oracle-leftovers; `contracts._section` stays, vendored): 2026-11-22-m-oracle-tickets (2026-11-22)
   - `_repo_path` beside `scope._relative` (not equivalent: `_relative` resolves absolute paths and maps `docs_dir: "."` to the default);
   - the install warnings repeated from `scope._main`;
@@ -16,13 +20,9 @@
   - the non-session cookie rule's residual cases (L-3, SR2-5); a comma after is/was (L-4);
   - a 9-group IPv6 followed by another port (SR3-5); some ordinary links masked, not routed (SR4-4);
   - their review reports are gone: each needs the text that goes wrong before it can be fixed.
-- [ ] Leak scan and masker tickets from the review of docs/sdlc/changes/2026-12-19-l-q18-leak-masker-leftovers.md (its Review, Tickets): 2026-12-19-l-q18-leak-masker-leftovers (2026-12-19)
-  - owner's calls: a value in the Set line's description slot (`` `MEMBER_AUTH` (sunflower) ``) passes (SR2-2, C2-2); the short zero form masks `items[0:5000]` and refuses drafts quoting it (SR1-4, C1-6);
-  - the masker is 2.6–3.7× slower on digit-dense bodies: one `SHORT_START` before all short forms and a gate before the `%25` depths (C2-3);
-  - escapes still listed one by one before a short loopback form: JS `\40`, quoted-printable `=20`, `%25` 16+ layers deep (C2-4, SR2-4, SR2-5; guard against a longer address only, or decode in the masker);
-  - over-refused: `${OPS42X_AUTH:?}` for an account whose login is its upper-cased name (C2-5), a Set line off the documented form (C3-1), a doubly JSON-escaped empty pair (C1-9); `_local` reads `0127.0.0.1` as loopback (C2-6, unconfirmed);
-  - logins missed: a blank line before `1. member`, `is: 1. member`, `>` in a quoted attribute, more than three boolean attributes, `<input value="member">` after "is:" (C2-7, SR2-3); `at time (12/19/2026 10:30:45)` dropped as a frame (C2-8);
-  - unconfirmed: a numeric `Content-Length` equal to an all-digit login (SR1-5); `secrets_scan`'s link check and read are two steps (SR1-6); a third copy of the `_linked` walk (C1-11).
+- [ ] Leak scan and masker tickets from the review of docs/sdlc/changes/2026-12-19-l-q18-leak-masker-leftovers.md (its Review, Tickets): 2026-12-19-l-q18-leak-masker-leftovers (2026-12-19); all but the owner's calls done in 2026-12-20-l-q21-leak-masker-tickets (2026-12-20)
+  - owner's calls: a value in the Set line's description slot (`` `MEMBER_AUTH` (sunflower) ``) passes, and since 2026-12-20-l-q21-leak-masker-tickets the same without backticks (SR2-2, C2-2, SEC-4); the short zero form masks `items[0:5000]` and refuses drafts quoting it (SR1-4, C1-6);
+  - done in 2026-12-20-l-q21-leak-masker-tickets: C2-3 to C2-8, SR1-5, SR1-6, C1-9, C1-11, C3-1 (SR2-3, SR2-4, SR2-5 with them).
 - [x] Leak scan tickets from the review of docs/sdlc/changes/2026-12-19-l-q2-leak-scan-tickets.md: 2026-12-19-l-q2-leak-scan-tickets (2026-12-19); all done in 2026-12-19-l-q18-leak-masker-leftovers (2026-12-19)
   - `_holds_login` excludes the checked account's own `<NAME>_AUTH` in any case and without `$`, so `member_auth=sunflower` is missed for account `member` (SR2-2, C2-1); the `Set before running:` line's `<NAME>_AUTH` still refuses an account whose login is its own upper-cased name (SR2-3, owner's call);
   - `browser.FRAME` is cubic within its 300-character cap and misreads `at 12/19/2026 10:30:45` and eval frames (SR2-4, C2-3);

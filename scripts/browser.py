@@ -183,9 +183,14 @@ FRAME_MAX = 300  # longer lines are never frames
 
 def _location(path: str, spaced: bool) -> bool:
     """Whether `path`, the part before a line number, names a file: it holds a slash, or it is
-    a file name (helper.ts); a space only inside parentheses or in an absolute path."""
+    a file name (helper.ts); a space only inside parentheses or in an absolute path, and then
+    only before a last part that is a file name (12/19/2026 10 is a date)."""
     if not path or (not spaced and any(c.isspace() for c in path) and not ABSOLUTE.match(path)):
         return False
+    if any(c.isspace() for c in path) and not ABSOLUTE.match(path):
+        last = re.split(r"[/\\]", path)[-1].rpartition(".")
+        if not (last[0] and last[1] and last[2].isascii() and last[2].isalpha()):
+            return False
     stem, dot, extension = path.rpartition(".")
     return "/" in path or "\\" in path or bool(
         stem and dot and extension.isascii() and extension.isalpha()
@@ -212,11 +217,21 @@ def _frame(line: str) -> bool:
         where = inner[start + 2:]
         located = end is not None and end.start() > start + 2 \
             and _location(inner[start + 2:end.start()], True)
-        if located or where in ("native", "<anonymous>") or where.startswith("eval at ") \
+        if located or where in ("native", "<anonymous>") or _eval_place(where) \
                 or re.fullmatch(r"index [0-9]++", where):
             return True
         start = inner.find(" (", start + 1)
     return False
+
+
+def _eval_place(where: str) -> bool:
+    # V8's place for code run by eval: "eval at <name> (<place>)", then ", <anonymous>:1:1";
+    # the place may be another eval's. Each round drops one level, within the line's cap.
+    found = None
+    while match := re.fullmatch(r"eval at (?:[^() ]++ )++\((.*)\)(?:, [^()]*+)?", where):
+        where, found = match[1], match
+    end = found is not None and LOCATION_END.search(where)
+    return bool(end) and _location(where[:end.start()], True)
 
 
 def _lines(text: str) -> list[str]:

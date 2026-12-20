@@ -700,13 +700,20 @@ def _handler(target: dict, log: Path, budget: int, rate: float, seen: list, prox
                 mask = masker[0]
             data = mask(data)
             # send_response_only: no Server or Date of the proxy's own beside the target's.
-            self.send_response_only(response.status, response.reason)
+            # The reason phrase and header names are the target's text too.
+            self.send_response_only(response.status,
+                                    mask(response.reason.encode("latin-1")).decode("latin-1"))
             for name, value in response.getheaders():
-                if name.lower() not in NOT_FORWARDED:
+                # A name masking would change can't be sent masked: <target> isn't a token.
+                if name.lower() not in NOT_FORWARDED \
+                        and mask(name.encode("latin-1")) == name.encode("latin-1"):
                     self.send_header(name, mask(value.encode("latin-1")).decode("latin-1"))
             if self.command == "HEAD":
-                # A length is digits; any other text could carry the target's host.
+                # A length is digits; any other text could carry the target's host, and the
+                # digits themselves could be an all-digit login.
                 length = response.getheader("Content-Length")
+                if length is not None:
+                    length = mask(length.encode("latin-1")).decode("latin-1")
                 if length is not None and length.isascii() and length.isdigit():
                     self.send_header("Content-Length", length)
             else:
