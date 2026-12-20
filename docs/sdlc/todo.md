@@ -6,6 +6,10 @@
   - escapes mixed across layers split the masker from the leak scan: `\u002520127.1:5000` is refused but not masked, `=2520127.1:5000` is caught by neither (C1-10);
   - still over-refused for an account whose login is its upper-cased name: `${X_AUTH#* }`, `${#X_AUTH}`, `${!X_AUTH}`, `${X_AUTH%%x}` (C1-9);
   - unconfirmed: a target at `0127.0.0.1` is masked only as written, never as `87.0.0.1` (SEC-6); `secrets_scan._read` would follow a `..` or absolute part in a crafted name from `.git/index` (SEC-7).
+- [ ] Masker tickets from the review of docs/sdlc/changes/2026-12-20-s-short-zero-context.md (its Review): 2026-12-20-s-short-zero-context (2026-12-20)
+  - a terminal code with more than 16 parameter characters or an intermediate byte before a short zero form is shown by the masker but refused by the scan (SEC2-2's residual: fixed-width lookbehinds can't reach it);
+  - an HTML entity without `;` that ends in a digit (`&sup20:5000`, `&frac120:5000`) is shown but refused, for the `127.1` forms too; the fix belongs in `SHORT_START` (SEC2-3, before this change);
+  - decision: the hex spelling `0x0:5000` of 0.0.0.0 is no longer masked; hex spellings were never covered as a class (SEC-3).
 - [ ] `oracle.py` tickets left by 2026-11-22-m-oracle-tickets that Q-001 didn't ask for (the cited criteria, the double spec parse, three of the four section parsers, the cuts, the numstat cost and the first-story brief are done in 2026-12-17-l-q1-oracle-leftovers; `contracts._section` stays, vendored): 2026-11-22-m-oracle-tickets (2026-11-22)
   - `_repo_path` beside `scope._relative` (not equivalent: `_relative` resolves absolute paths and maps `docs_dir: "."` to the default);
   - the install warnings repeated from `scope._main`;
@@ -21,7 +25,7 @@
   - a 9-group IPv6 followed by another port (SR3-5); some ordinary links masked, not routed (SR4-4);
   - their review reports are gone: each needs the text that goes wrong before it can be fixed.
 - [ ] Leak scan and masker tickets from the review of docs/sdlc/changes/2026-12-19-l-q18-leak-masker-leftovers.md (its Review, Tickets): 2026-12-19-l-q18-leak-masker-leftovers (2026-12-19); all but the owner's calls done in 2026-12-20-l-q21-leak-masker-tickets (2026-12-20)
-  - owner's calls: a value in the Set line's description slot (`` `MEMBER_AUTH` (sunflower) ``) passes, and since 2026-12-20-l-q21-leak-masker-tickets the same without backticks (SR2-2, C2-2, SEC-4); the short zero form masks `items[0:5000]` and refuses drafts quoting it (SR1-4, C1-6);
+  - owner's calls: a value in the Set line's description slot (`` `MEMBER_AUTH` (sunflower) ``) passes, and since 2026-12-20-l-q21-leak-masker-tickets the same without backticks (SR2-2, C2-2, SEC-4); the short zero form masks `items[0:5000]` and refuses drafts quoting it (SR1-4, C1-6), done in 2026-12-20-s-short-zero-context (owner's choice 3a);
   - done in 2026-12-20-l-q21-leak-masker-tickets: C2-3 to C2-8, SR1-5, SR1-6, C1-9, C1-11, C3-1 (SR2-3, SR2-4, SR2-5 with them).
 - [x] Leak scan tickets from the review of docs/sdlc/changes/2026-12-19-l-q2-leak-scan-tickets.md: 2026-12-19-l-q2-leak-scan-tickets (2026-12-19); all done in 2026-12-19-l-q18-leak-masker-leftovers (2026-12-19)
   - `_holds_login` excludes the checked account's own `<NAME>_AUTH` in any case and without `$`, so `member_auth=sunflower` is missed for account `member` (SR2-2, C2-1); the `Set before running:` line's `<NAME>_AUTH` still refuses an account whose login is its own upper-cased name (SR2-3, owner's call);
