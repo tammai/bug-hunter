@@ -413,7 +413,7 @@ def _login_words(headers: dict, url: str) -> tuple[set[str], set[str], set[str],
 
 def _holds_login(text: str, headers: dict, url: str) -> bool:
     """Whether `text` holds one of these login headers' values, or a part one could echo."""
-    from live_proxy import _forms  # live_proxy imports this module
+    from live_proxy import _cookies, _forms  # live_proxy imports this module
 
     pieces, letters, words, _ = _login_words(headers, url)
     # A random letters-only token counts anywhere and in any case, as a credential word does.
@@ -428,8 +428,7 @@ def _holds_login(text: str, headers: dict, url: str) -> bool:
     # or flag with one of these headers' or cookies' names or a credential word as a whole
     # segment of its name (access_token, --password, X-Auth-Token, <newPassword>), so prose
     # ("Author: a member", "Bypass: member") stays clean.
-    names = {h for h in headers} | {c.partition("=")[0].strip()
-                                     for v in headers.values() for c in v.split(";") if "=" in c}
+    names = {h for h in headers} | {n for v in headers.values() for n, _ in _cookies(v)}
     context = "|".join([*(re.escape(n) for n in names if n), CREDENTIAL_FIELDS])
     schemes = {v.split()[0] for v in headers.values() if len(v.split()) > 1}
     scheme = rf"(?i:{'|'.join(map(re.escape, schemes))})\s++" if schemes else None
@@ -557,8 +556,23 @@ V6_END = rf"(?!{WORD}|:(?:{WORD}|:))"
 ZONE = r"(?:%[^\]\s]{0,64}+)?"
 # Where a host name ends with no port after it: not in a longer name or before a port.
 HOST_END = r"(?!(?-i:[0-9A-Za-z_.-])|:[0-9])"
-# An `@` written as an HTML reference (with or without `;`) or a JSON escape.
-AT = r"(?:&(?:#0*64(?![0-9])|#x0*40(?![0-9a-f])|commat;)|\\u0040)"
+# An `@` escaped once (an HTML reference with or without `;`, a JSON or JS escape, %40) or
+# twice, its escape's own `&`, `\` or `%` escaped again (&amp;#64;, \u0026#64;, %5Cu0040,
+# &#92;u0040, %2540 at any depth): the leak scan decodes each of them. Not covered: deeper mixed
+# layers, and a second layer that escapes the escape's other characters (%25%34%30, &&num;64;).
+_AMP = r"(?:&(?:amp;?)*+|%(?:25)*+26|\\u0026|\\x26|&#0*38;?|&#x0*26;?)"
+_BACKSLASH = r"(?:\\|%(?:25)*+5c|\\u005c|\\x5c|&#0*92;?|&#x0*5c;?|&bsol;)"
+_PERCENT = r"(?:%(?:25)*+|\\u0025|\\x25|&#0*37;|&#x0*25;|&percnt;)"
+AT = (rf"(?:{_AMP}(?:#0*64(?![0-9]);?|#x0*40(?![0-9a-f]);?|commat;)|{_BACKSLASH}(?:u0040|x40)"
+      rf"|{_PERCENT}40)")
+# What may follow a link's host or port: the text's end, whitespace, a path, query or fragment,
+# a quote, bracket or markup, a JSON-escaped slash, quote, angle bracket or whitespace, sentence
+# punctuation before any of those, or an `&` (a query an HTML page wrote without its `?`, an
+# entity), which _link_pattern's userinfo look then reads through. An escape's letter is matched
+# case-sensitively: JSON has no \U, \N or \T, and in JS they are just the letter.
+_ESCAPED_END = r"""\\(?-i:[/"nrt]|u00(?:22|3[cCeE]))"""
+_ENDS = rf"""\Z|[\s/?#"'<>`)\]}},&|*]|{_ESCAPED_END}"""
+LINK_END = rf"(?={_ENDS}|[.,;:!](?:{_ENDS}))"
 # Where a short IPv4 form (127.1, 0.0.0.0) may start: not inside a longer address
 # (192.168.127.1, 10.0.0.0.0), but after an escape that ends in a digit, which the masker sees
 # undecoded. Escapes are covered by kind: a backslash and 1 to 6 hex digits (CSS, and JS octal
@@ -673,8 +687,10 @@ def _port(port: int) -> str:
 
 def _ip(address, port: int | None) -> list[str]:
     """Every spelling of an IP target alone, and each with `port` after it (2001:db8::1:443)."""
-    return [s + end for s, end in _ip_spellings(address)] + \
-        ([s + _port(port) for s, _ in _ip_spellings(address)] if port else [])
+    # With the port first: the masker takes the first spelling that matches, and a spelling no
+    # longer address can follow would otherwise stop before the target's own port.
+    return ([s + _port(port) for s, _ in _ip_spellings(address)] if port else []) + \
+        [s + end for s, end in _ip_spellings(address)]
 
 
 def _host_patterns(url, local_hosts: set[str]) -> list[str]:
@@ -685,12 +701,13 @@ def _host_patterns(url, local_hosts: set[str]) -> list[str]:
     # proxy's own listener at 127.0.0.1:50003, 10.0.0.12) isn't the target.
     host, port = _host(url), url.port
     effective = port or DEFAULT_PORTS.get(url.scheme)
-    # A URL's host position, with any user@; the slashes may be JSON-escaped. The scheme run
+    # A URL's host position, with any user@ (its `@` may be escaped, as AT says, and the run
+    # stops at a space or `/`, so it stays linear); the slashes may be JSON-escaped. The scheme run
     # is matched whole from its start and its end checked, so a long run stays linear and
     # scheme characters glued before it (git+http://, ...http://, -http://, an undecoded \057)
     # never hide the URL.
     def at(ends: str = "") -> str:
-        return rf"(?<![a-z0-9+.-])[a-z0-9+.-]++{ends}:(?:\\?/){{2}}(?:[^\s/@]*@)?"
+        return rf"(?<![a-z0-9+.-])[a-z0-9+.-]++{ends}:(?:\\?/){{2}}(?:[^\s/@]*?(?:@|{AT}))?"
     scheme = at()
     if _local(host, local_hosts):
         # Any loopback spelling with exactly the target's port, the scheme's default when the
@@ -720,7 +737,8 @@ def _host_patterns(url, local_hosts: set[str]) -> list[str]:
         return [re.escape(host) + tail]
     # A plain name ("ref") only after a scheme (and any user@) or with its port: elsewhere
     # every draft's own words ($REF_BASE, "reference", a /ref or //ref path, an @ref
-    # decorator, qa@ref.com) would match. Known limit: a protocol-relative //ref is missed.
+    # decorator, qa@ref.com) would match. Known limit: the scan misses a protocol-relative //ref;
+    # the masker routes it or hides it (_relative_name).
     name = re.escape(host) + r"\.?"
     found = [rf"{scheme}{name}(?!(?-i:[0-9A-Za-z_-])|\.{WORD})"]
     if port:
@@ -751,14 +769,33 @@ def _link_pattern(url, local_hosts: set[str]) -> str:
     # http://uat.acme.test;@evil.test/ the host is evil.test. Other entities (&amp;) are
     # stepped over whole, and so is any whitespace but a space (a tab, LF, \v, U+00A0), which
     # some URL parser drops or keeps in the authority; the look stops only where a URL's
-    # authority ends (a space, /, ?, #, a double quote, <, >, a backtick, a backslash), so a
+    # authority ends (a space, /, ?, #, a double quote, <, >, a backtick), so a
     # later address in the text (admin@acme.test) doesn't count; possessive, so linear.
     # The slashes may be JSON-escaped (http:\/\/), and the scheme left out (//host, as HTML
-    # writes it) where nothing a scheme or a path is made of stands before them.
+    # writes it) where nothing a scheme or a path is made of stands before them. Only what ends
+    # the authority may follow (LINK_END): any other character there, an escape in any spelling
+    # (\u003b@, ;\x40, %5C, &#92;) included, may decode to userinfo or a longer host, so the
+    # host is masked instead. Past it, up to where the authority ends, any `%` or backslash
+    # escape but whitespace is read as one that may decode to `@` (%25%34%30, \u003b@), so the
+    # link is masked then too.
     return (rf"(?:(?<![a-z0-9+.-]){re.escape(url.scheme)}:|(?<![\w:/\\.+-]))(?:\\?/){{2}}"
             rf"{spelled}{tail}"
-            r"(?!(?-i:[^\x00-\x7f]))"
-            rf"(?!(?:[^ /?#@\"<>`\\&]|(?!{AT})&#?[0-9a-z]*+;?)*+(?:@|{AT}))")
+            rf"{LINK_END}(?!(?-i:[^\x00-\x7f]))"
+            rf"(?!(?:[^ /?#@\"<>`\\&%]|\\(?-i:[nrt])|(?!{AT})&#?[0-9a-z]*+;?)*+"
+            rf"(?:@|{AT}|%|(?!{_ESCAPED_END})\\))")
+
+
+def _relative_name(url, local_hosts: set[str]) -> str | None:
+    """A protocol-relative link (//ref) to `url`'s host when it is a plain name, else None."""
+    # The masker's fallback for such a link it doesn't route: the host patterns find a plain
+    # name only after a scheme or with its port.
+    host = _host(url)
+    if _local(host, local_hosts) or _address(host) or "." in host or ":" in host:
+        return None
+    # Each slash form _link_pattern's (?:\\?/){2} accepts, as fixed-width lookbehinds.
+    return ("(?:" + "|".join(rf"(?<=(?<![\w:/\\.+-]){s})"
+                             for s in ("//", r"\\/\\/", r"/\\/", r"\\//")) + ")"
+            rf"{re.escape(host)}\.?(?!(?-i:[0-9A-Za-z_-])|\.{WORD})")
 
 
 def _ipv6_pattern(address: ipaddress.IPv6Address, *last32: str, closed: bool = False) -> str:
