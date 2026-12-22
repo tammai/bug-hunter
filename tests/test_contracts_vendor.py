@@ -15,10 +15,10 @@ def test_vendored_contracts_match_manifest():
     assert result.stdout.startswith("ok:")
 
 
-def test_vendored_contracts_are_1_4_0():
+def test_vendored_contracts_are_1_5_0():
     result = subprocess.run(
         [sys.executable, str(CONTRACTS / "contracts.py"), "vendor-check", str(CONTRACTS)],
         capture_output=True, text=True, encoding="utf-8",
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "(contracts 1.4.0)" in result.stdout
+    assert "(contracts 1.5.0)" in result.stdout
