@@ -16,6 +16,7 @@
 
 ### Changed
 
+- **Shared contracts 1.5.0** ([change](docs/sdlc/changes/2026-12-22-s-contracts-1-5-0.md)), vendored byte-identical from product-rebuild 314daeb. `ACCEPT_LOGIN_<NAME>` (`username:password`) is the variable for a UI test that signs in through a form, and the bundle's secret scan no longer flags a key whose value is read from an `ACCEPT_` variable.
 - **Shared contracts 1.4.0** ([change](docs/sdlc/changes/2026-12-22-s-contracts-1-4-0.md)), vendored byte-identical from product-rebuild 98aae30. An acceptance bundle may hold example addresses whose host is exactly `example.com`, `example.org` or `example.net`; every other URL is still an error.
 - **Constitution 1.3.0:** Principle I allows unconfirmed suspicions outside the findings; the Audit Bar defines the verdict.
 - **`findings.py report`** takes `--scope` and `--recheck`. Its `--meta` holds `secrets_scanned`, `audited`, `audit_failures` and `check_failed`; `skipped_parts`, `not_audited` and `dropped` are gone.
